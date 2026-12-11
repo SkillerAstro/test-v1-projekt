@@ -11,9 +11,9 @@ let mapPlan = [
   '#......................#',
   '#.####.#.######.#.####.#',
   '#.####.#.######.#.####.#',
-  '#......#........#..g...#',
+  '#......#........#......#',
   '#.####.#.##..##.#.####.#',
-  '#.####.#.#....#.#.####.#',
+  '#.####.#.#.g..#.#.####.#',
   '#.####.#.######.#.####.#',
   '#......................#',
   '#.####.###.##.###.####.#',
@@ -31,25 +31,19 @@ function preload() {
   // spielerBild = loadImage('spieler.png');
   // wandBild = loadImage('wand.png');
 }
- 
-function setup() {
+ function setup() {
   new Canvas(800, 600);
   world.gravity.y = 0;
   noSmooth();
+
   waende = new Group();
   waende.collider = 'static';
   waende.w = 32;
   waende.h = 32;
   waende.tile = '#';
-  waende.color = 'yellow';        // Füllfarbe der Wände
-  waende.stroke = 'yellow';       // Randfarbe der Wände
+  waende.color = 'yellow';
+  waende.stroke = 'yellow';
   if (wandBild) waende.img = wandBild;
-  new Tiles(mapPlan, 0, 0, 32, 32);
-  spieler = new Sprite(32, 32, 24, 24);
-  spieler.rotationLock = true;
-  spieler.color = 'green';         // Füllfarbe des Spielers
-  spieler.stroke = 'orange';        // Randfarbe des Spielers
-  if (spielerBild) spieler.img = spielerBild;
 
   gegner = new Group();
   gegner.tile = 'g';
@@ -57,6 +51,14 @@ function setup() {
   gegner.h = 24;
   gegner.color = 'red';
   gegner.rotationLock = true;
+
+  new Tiles(mapPlan, 0, 0, 32, 32);
+
+  spieler = new Sprite(32, 32, 24, 24);
+  spieler.rotationLock = true;
+  spieler.color = 'green';
+  spieler.stroke = 'orange';
+  if (spielerBild) spieler.img = spielerBild;
 }
  
 function draw() {
@@ -96,8 +98,8 @@ for (let g of gegner) {
 }
 // Spieler wird getroffen: zurück zum Start
 if (spieler.colliding(gegner)) {
-  spieler.x = 64;
-  spieler.y = 64;
+  spieler.x = 32;
+  spieler.y = 32;
 }
 }
  
