@@ -1,152 +1,571 @@
+// =====================================================================
+//  KONSTANTEN
+// =====================================================================
+
+const TILE = 32;            // Größe eines Feldes in Pixeln
+const SPIELER_TEMPO = 2;    // Geschwindigkeit des Spielers
+const SICHTWEITE = 10;      // so viele Felder weit "sieht" ein Gegner den Spieler
+
+// Geschwindigkeit pro Gegnertyp
+const TEMPO = { jaeger: 1.6, lauerer: 1.5, zufaller: 1.3, feigling: 1.5 };
+
+// Wartezeit pro Gegnertyp (in Frames)
+const VERZOEGERUNG = { jaeger: 0, lauerer: 120, zufaller: 240, feigling: 360 };
+
+// Die vier Laufrichtungen als [Spalte, Zeile]-Schritte
+const RICHTUNGEN = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+
+// Superorbs: Felder [Spalte, Zeile], an denen die 4 Superorbs liegen
+const ORB_FELDER = [[4, 4], [19, 4], [4, 11], [19, 11]];
+
+// Ausgang: Feld, auf dem das Spiel endet (öffnet sich nach allen 4 Superorbs)
+const AUSGANG = { c: 1, r: 7 };
+
+// Die vier Ecken als [Spalte, Zeile]
+const ECKEN = [[1, 1], [22, 1], [1, 14], [22, 14]];
+
+// Felder Abstand zwischen den Gegnern in der Reihe (Kommunismusmodus)
+const ABSTAND = 1;
+
+// So lange (in Frames) wird der Warp-Hinweis angezeigt (180 = 3 Sekunden)
+const HINWEIS_DAUER = 180;
+
+// =====================================================================
+//  GLOBALE VARIABLEN
+// =====================================================================
+
 let spieler;
 let gegner;
 let waende;
+let spielerDX = 0;
+let spielerDY = 0;
 
- 
-// Map-Größe in Feldern (1 Feld = 32x32 Pixel wie auf der Zeichnung)
+// Timer: Startzeit in ms und bisher gebrauchte Zeit
+let startMs = 0;
+let spielZeit = 0;
+
+// Punkte: alle noch nicht eingesammelten Punkte als {c, r}; tode zählt die Treffer
+let punkte = [];
+let tode = 0;
+
+// Frame, bis zu dem der Spieler nach einem Respawn nicht getroffen werden kann
+let schutzBis = 0;
+
+// Frame, bis zu dem der Hinweis "Gegner können warpen" angezeigt wird
+let hinweisBis = 0;
+
+// Superorbs: noch nicht eingesammelte Orbs als {c, r}, das Secretorb (oder null),
+// ob das Secretorb schon geholt wurde, und ob das Spiel zu Ende ist
+let orbs = [];
+let phase2 = false;     // false = erst alle Punkte sammeln, true = Superorbs, Ausgang und Warps aktiv
+let secretOrb = null;
+let secretGeholt = false;
+let ende = false;
+
+// Spur: die zuletzt betretenen Felder des Spielers (neuestes zuletzt).
+// Nach dem Secretorb laufen die Gegner in einer Reihe auf dieser Spur hinter dir her
+let spur = [];
+
+// Eigene Bilder
+let spielerBild;
+let wandBild;
+
+// =====================================================================
+//  MAP
+// =====================================================================
+//  '#' = Wand, '.' = freier Weg
+//  Gegner:  g = Jäger, p = Lauerer, z = Zufaller, f = Feigling
+//  1 Zeichen = 1 Feld = 32x32 Pixel
+//  Zeilen ohne '#' am Rand (Zeile 4 und 11) sind Warp-Tunnel
 let mapPlan = [
   '########################',
   '#......................#',
   '#.####.###.##.###.####.#',
   '#.####.###.##.###.####.#',
-  '#......................#',
+  '........................',
   '#.####.#.######.#.####.#',
   '#.####.#.######.#.####.#',
   '#......#........#......#',
   '#.####.#.##..##.#.####.#',
-  '#.####.#.#.g..#.#.####.#',
+  '#.####.#.#zgpf#.#.####.#',
   '#.####.#.######.#.####.#',
-  '#......................#',
+  '........................',
   '#.####.###.##.###.####.#',
   '#.####.###.##.###.####.#',
   '#......................#',
   '########################'
 ];
- 
-// Eigene Bilder
-let spielerBild;
-let wandBild;
- 
+
+// =====================================================================
+//  SETUP
+// =====================================================================
+
 function preload() {
   // Lege deine PNG-Bilder in denselben Ordner und entferne die //:
   // spielerBild = loadImage('spieler.png');
   // wandBild = loadImage('wand.png');
 }
- function setup() {
+
+function setup() {
   new Canvas(800, 600);
-  world.gravity.y = 0;
+  world.gravity.y = 0;      // keine Schwerkraft nötig
   noSmooth();
 
+  // Wände
   waende = new Group();
   waende.collider = 'static';
   waende.w = 32;
   waende.h = 32;
-  waende.tile = '#';
+  waende.tile = '#';            // jedes '#' in mapPlan wird eine Wand
   waende.color = 'yellow';
   waende.stroke = 'yellow';
   if (wandBild) waende.img = wandBild;
 
+  // Gegner
   gegner = new Group();
-  gegner.tile = 'g';
-  gegner.w = 24;
-  gegner.h = 24;
-  gegner.color = 'red';
-  gegner.rotationLock = true;
 
+  let defs = [
+    // [Zeichen in der Map, Farbe, Typ]
+    ['g', 'red',    'jaeger'],
+    ['p', 'pink',   'lauerer'],
+    ['z', 'cyan',   'zufaller'],
+    ['f', 'orange', 'feigling']
+  ];
+
+  let typGruppen = [];
+  for (let d of defs) {
+    let gr = new Group();
+    gr.tile = d[0];
+    gr.w = 24;
+    gr.h = 24;
+    gr.color = d[1];
+    gr.rotationLock = true;
+    typGruppen.push([gr, d[2]]);
+  }
+
+  // Map aufbauen (erzeugt Wände und Gegner)
   new Tiles(mapPlan, 0, 0, 32, 32);
 
+  // Jedem Gegner Typ und Wartezeit geben
+  for (let [gr, typ] of typGruppen) {
+    for (let s of gr) {
+      s.typ = typ;                      // bestimmt das Verhalten in draw()
+      s.freigabe = VERZOEGERUNG[typ];   // Frame, ab dem er losläuft
+      gegner.add(s);
+    }
+  }
+
+  // Gegner laufen durch einander hindurch, so blockieren sie sich nicht gegenseitig
+  for (let a of typGruppen) {
+    for (let b of typGruppen) {
+      a[0].overlaps(b[0]);
+    }
+  }
+
+  // Spieler
   spieler = new Sprite(32, 32, 24, 24);
   spieler.rotationLock = true;
   spieler.color = 'green';
   spieler.stroke = 'orange';
   if (spielerBild) spieler.img = spielerBild;
+
+  // Treffer erkennen wir unten selbst mit overlapping()
+  spieler.overlaps(gegner);
+
+  // Punkte: auf jedes freie Feld ('.') kommt ein Punkt, außer an den Warp-Tunneln
+  for (let r = 0; r < mapPlan.length; r++) {
+    for (let c = 0; c < mapPlan[r].length; c++) {
+      if (mapPlan[r][c] !== '.') continue;
+      if (c === 0 || c === mapPlan[r].length - 1) continue;
+      punkte.push({ c: c, r: r });
+    }
+  }
+
+  startMs = millis();
 }
- 
+
+// =====================================================================
+//  DRAW
+// =====================================================================
+
 function draw() {
   background(0);
- 
+  if (!ende) spielZeit = millis() - startMs;
+
+  // ---------- Steuerung Spieler ----------
   spieler.vel.x = 0;
   spieler.vel.y = 0;
- 
-  let tempo = 2;
- 
-  if (kb.pressing('left') || kb.pressing('a')) spieler.vel.x = -tempo;
+
+  let tempo = SPIELER_TEMPO;
+
+  if (kb.pressing('left')  || kb.pressing('a')) spieler.vel.x = -tempo;
   if (kb.pressing('right') || kb.pressing('d')) spieler.vel.x = tempo;
-  if (kb.pressing('up') || kb.pressing('w')) spieler.vel.y = -tempo;
-  if (kb.pressing('down') || kb.pressing('s')) spieler.vel.y = tempo;
- 
-  // Feste Map-Grenzen berechnen (Breite & Höhe der Map in Pixeln)
-  let mapBreite = mapPlan[0].length * 32;
-  let mapHoehe = mapPlan.length * 32;
+  if (kb.pressing('up')    || kb.pressing('w')) spieler.vel.y = -tempo;
+  if (kb.pressing('down')  || kb.pressing('s')) spieler.vel.y = tempo;
+
+  // Letzte Laufrichtung merken
+  if (spieler.vel.x !== 0 || spieler.vel.y !== 0) {
+    spielerDX = Math.sign(spieler.vel.x);
+    spielerDY = Math.sign(spieler.vel.y);
+  }
+
+  let sc = zuFeld(spieler.x);
+  let sr = zuFeld(spieler.y);
+
+  // Spur aktualisieren, sobald der Spieler ein neues Feld betritt
+  let letzte = spur[spur.length - 1];
+  if (!letzte || letzte[0] !== sc || letzte[1] !== sr) {
+    spur.push([sc, sr]);
+    if (spur.length > 60) spur.shift();
+  }
+
+  // Du läufst nur seitlich und vor dir ist frei -> Zeile zur Feldmitte angleichen
+  if (spieler.vel.x !== 0 && spieler.vel.y === 0 &&
+      istFrei(sc + Math.sign(spieler.vel.x), sr)) {
+    let dy = sr * TILE - spieler.y;
+    if (Math.abs(dy) < 10) spieler.vel.y = Math.sign(dy) * Math.min(Math.abs(dy), tempo);
+  }
+  // Du läufst nur hoch/runter und vor dir ist frei -> Spalte zur Feldmitte angleichen
+  if (spieler.vel.y !== 0 && spieler.vel.x === 0 &&
+      istFrei(sc, sr + Math.sign(spieler.vel.y))) {
+    let dx = sc * TILE - spieler.x;
+    if (Math.abs(dx) < 10) spieler.vel.x = Math.sign(dx) * Math.min(Math.abs(dx), tempo);
+  }
+
+  // ---------- Kartenrand und Warp-Tunnel ----------
+  let mapBreite = mapPlan[0].length * TILE;
+  let mapHoehe = mapPlan.length * TILE;
   let halbSpieler = spieler.w / 2;
- 
-  // Spieler innerhalb der Map-Grenzen halten
-  if (spieler.x < halbSpieler) spieler.x = halbSpieler;
-  if (spieler.x > mapBreite - halbSpieler) spieler.x = mapBreite - halbSpieler;
+
+  // links hinaus -> rechts wieder herein (und umgekehrt)
+  if (spieler.x < 0) spieler.x = mapBreite - TILE;
+  if (spieler.x > mapBreite - TILE) spieler.x = 0;
   if (spieler.y < halbSpieler) spieler.y = halbSpieler;
   if (spieler.y > mapHoehe - halbSpieler) spieler.y = mapHoehe - halbSpieler;
- 
-for (let g of gegner) {
-  let pfad = findePfad(
-    zuFeld(g.x), zuFeld(g.y),
-    zuFeld(spieler.x), zuFeld(spieler.y)
-  );
 
-  // Verfolgen, wenn der Spieler in Reichweite ist
-  if (pfad && pfad.length - 1 <= SICHTWEITE) {
-    let ziel;
-    if (pfad.length > 1) {
-      // Mitte des nächsten Feldes auf dem Weg
-      ziel = { x: pfad[1][0] * TILE, y: pfad[1][1] * TILE };
-    } else {
-      // Gleiches Feld: direkt auf den Spieler zu
-      ziel = { x: spieler.x, y: spieler.y };
+  // ---------- Punkte einsammeln ----------
+  // rückwärts durchlaufen, damit splice() sicher ist
+  for (let i = punkte.length - 1; i >= 0; i--) {
+    let p = punkte[i];
+    if (aufFeld(p.c, p.r)) {
+      punkte.splice(i, 1);
     }
-    bewegeZu(g, ziel, GEGNER_TEMPO, pfad);
-  } else {
-    // Sonst: zufällig herumlaufen (wie vorher)
-    if (g.vel.mag() < 0.5 || random() < 0.01) {
-      g.richtung = random(['left', 'right', 'up', 'down']);
-    }
-    let t = 1.5;
-    if (g.richtung == 'left')  { g.vel.x = -t; g.vel.y = 0; }
-    if (g.richtung == 'right') { g.vel.x = t;  g.vel.y = 0; }
-    if (g.richtung == 'up')    { g.vel.y = -t; g.vel.x = 0; }
-    if (g.richtung == 'down')  { g.vel.y = t;  g.vel.x = 0; }
   }
-}
-// Spieler wird getroffen: zurück zum Start
-if (spieler.colliding(gegner)) {
-  spieler.x = 32;
-  spieler.y = 32;
-}
-}
-const TILE = 32;
-const SICHTWEITE = 10;     // wie viele Felder weit der Gegner den Weg zum Spieler "sieht"
-const GEGNER_TEMPO = 1.6;  // etwas langsamer als der Spieler (2), sonst ist er nicht zu entkommen
 
-// Pixel -> Feldnummer
+  // ---------- Phase 2 ----------
+  // Alle Punkte gesammelt: Superorbs erscheinen, alle Gegner laufen mit 90 % des
+  // Spielertempos und dürfen die Warp-Tunnel benutzen (kurzer Hinweis)
+  if (!phase2 && punkte.length === 0) {
+    phase2 = true;
+    hinweisBis = frameCount + HINWEIS_DAUER;
+    orbs = ORB_FELDER.map(function (f) { return { c: f[0], r: f[1] }; });
+  }
+
+  // Superorbs einsammeln; sind alle 4 geholt, erscheint das Secretorb
+  for (let i = orbs.length - 1; i >= 0; i--) {
+    let o = orbs[i];
+    if (aufFeld(o.c, o.r)) {
+      orbs.splice(i, 1);
+      if (orbs.length === 0) secretOrb = zufallsFeld();
+    }
+  }
+
+  // Secretorb einsammeln: Spruch anzeigen, Spieler und alle Gegner werden rot
+  if (secretOrb && aufFeld(secretOrb.c, secretOrb.r)) {
+    secretOrb = null;
+    secretGeholt = true;
+    spieler.color = 'red';
+    for (let g of gegner) g.color = 'red';
+  }
+
+  // Ausgang: offen, sobald alle 4 Superorbs geholt sind. Betreten beendet das Spiel
+  let ausgangOffen = phase2 && orbs.length === 0;
+  if (ausgangOffen && aufFeld(AUSGANG.c, AUSGANG.r)) {
+    ende = true;
+  }
+
+  // ---------- Ausgang und Orbs zeichnen ----------
+  push();
+  rectMode(CENTER);
+  textAlign(CENTER, CENTER);
+  textSize(10);
+  if (phase2) {
+    if (ausgangOffen) fill(0, 200, 80); else fill(70);
+    noStroke();
+    rect(AUSGANG.c * TILE, AUSGANG.r * TILE, 28, 28);
+    fill(255);
+    text('EXIT', AUSGANG.c * TILE, AUSGANG.r * TILE);
+  }
+
+  let puls = 14 + 3 * Math.sin(frameCount * 0.1);
+  stroke(255);
+  fill(255, 215, 0);
+  for (let o of orbs) {
+    circle(o.c * TILE, o.r * TILE, puls);
+  }
+  if (secretOrb) {
+    fill(200, 80, 255);
+    circle(secretOrb.c * TILE, secretOrb.r * TILE, puls);
+  }
+  pop();
+
+  // ---------- Punkte, Anzeigen und Hinweise zeichnen ----------
+  push();
+  noStroke();
+  fill(255, 220, 150);
+  for (let p of punkte) {
+    circle(p.c * TILE, p.r * TILE, 6);
+  }
+
+  fill('white');
+  textSize(20);
+
+  // Tode links
+  textAlign(LEFT, CENTER);
+  if (ende) {
+    text('Tode: ' + tode + '   GEWONNEN!', 16, 560);
+    noLoop();                // Spiel anhalten
+  } else {
+    text('Tode: ' + tode, 16, 560);
+  }
+
+  // Timer in der Mitte
+  textAlign(CENTER, CENTER);
+  text('Zeit: ' + zeitText(spielZeit), 384, 560);
+
+  // Orb-Zähler rechts
+  textAlign(RIGHT, CENTER);
+  if (phase2) {
+    text('Orbs: ' + (ORB_FELDER.length - orbs.length) + '/' + ORB_FELDER.length, 750, 560);
+  }
+
+  // Spruch des Secretorbs unten in der Mitte
+  if (secretGeholt) {
+    fill(255, 60, 60);
+    textAlign(CENTER, CENTER);
+    text('Proletarier aller Länder vereinigt euch!', 384, 588);
+  }
+
+  // Warp-Hinweis: blinkt kurz, wenn die Gegner die Tunnel nutzen dürfen
+  if (frameCount < hinweisBis && Math.floor(frameCount / 20) % 2 === 0) {
+    fill(255, 215, 0);
+    textSize(18);
+    textAlign(CENTER, CENTER);
+    text('Achtung: Die Gegner können jetzt warpen!', 384, 530);
+  }
+  pop();
+
+  // ---------- Gegner-KI ----------
+  for (let g of gegner) {
+
+    // Gegner wartet (Spielstart oder nach Treffer)
+    if (frameCount < g.freigabe) {
+      g.vel.x = 0;
+      g.vel.y = 0;
+      continue;
+    }
+
+    // Nach dem Secretorb: alle gehen in einer Reihe hinter dir her
+    if (secretGeholt) {
+      let platz = Math.max(0, spur.length - 1 - Math.round(ABSTAND * (gegner.indexOf(g) + 1)));
+      let wo = spur[platz];
+      let weg = findePfad(zuFeld(g.x), zuFeld(g.y), wo[0], wo[1]);
+      if (weg && weg.length > 1) {
+        bewegeZu(g, { x: weg[1][0] * TILE, y: weg[1][1] * TILE }, SPIELER_TEMPO * 0.9, weg);
+      } else {
+        g.vel.x = 0;
+        g.vel.y = 0;
+      }
+      continue;
+    }
+
+    // Felder von Gegner (gc, gr) und Spieler (pc, pr)
+    let gc = zuFeld(g.x), gr = zuFeld(g.y);
+    let pc = zuFeld(spieler.x), pr = zuFeld(spieler.y);
+
+    // Kürzester Weg zum Spieler und seine Länge in Feldern
+    let pfadSpieler = findePfad(gc, gr, pc, pr);
+    let dist = pfadSpieler ? pfadSpieler.length - 1 : Infinity;
+
+    let pfad = null;                                // Weg, dem der Gegner folgt
+    let endZiel = { x: spieler.x, y: spieler.y };   // Zielpunkt, falls er schon auf dem Zielfeld steht
+    let verfolgen = false;                          // true = zielgerichtet laufen, false = herumstreifen
+
+    // ----- Jäger (rot): immer direkt hinter dir her -----
+    if (g.typ === 'jaeger') {
+      verfolgen = dist <= SICHTWEITE;
+      pfad = pfadSpieler;
+
+    // ----- Lauerer (rosa): will dir den Weg abschneiden -----
+    } else if (g.typ === 'lauerer') {
+      if (dist <= 3) {
+        // ganz nah: direkt zum Spieler, sonst kreist er um dich herum
+        verfolgen = true;
+        pfad = pfadSpieler;
+      } else {
+        // Ziel: 4 Felder vor dem Spieler in dessen Laufrichtung
+        let tc = pc + spielerDX * 4;
+        let tr = pr + spielerDY * 4;
+        // Liegt das Ziel in einer Wand, schrittweise zurück zum Spieler
+        while (!istFrei(tc, tr) && (tc !== pc || tr !== pr)) {
+          tc -= spielerDX;
+          tr -= spielerDY;
+        }
+        pfad = findePfad(gc, gr, tc, tr);
+        endZiel = { x: tc * TILE, y: tr * TILE };
+        verfolgen = pfad !== null && dist <= SICHTWEITE;
+      }
+
+    // ----- Zufaller (cyan): streift herum, greift nur bei großer Nähe an -----
+    } else if (g.typ === 'zufaller') {
+      verfolgen = dist <= 5;
+      pfad = pfadSpieler;
+
+    // ----- Feigling (orange): greift aus der Ferne an, flieht aus der Nähe -----
+    } else if (g.typ === 'feigling') {
+      verfolgen = true;
+      // Hysterese: ab 6 Feldern flieht er, erst ab 9 Feldern greift er wieder an.
+      // Dazwischen bleibt der letzte Zustand, sonst zittert er an der Grenze hin und her.
+      if (dist <= 6) g.flieht = true;
+      else if (dist >= 9) g.flieht = false;
+      if (!g.flieht) {
+        pfad = pfadSpieler;                         // weit weg: angreifen
+      } else {
+        let ecke = fluchtEcke(g);                   // nah dran: Flucht in eine Ecke, die er vor dir erreicht
+        pfad = findePfad(gc, gr, ecke[0], ecke[1]);
+        endZiel = { x: ecke[0] * TILE, y: ecke[1] * TILE };
+      }
+    }
+
+    // Tempo des Gegners: in Phase 2 laufen alle gleich schnell
+    let gTempo = phase2 ? SPIELER_TEMPO * 0.9 : TEMPO[g.typ];
+
+    // ----- Bewegung ausführen -----
+    if (verfolgen && pfad) {
+      g.nachsteC = null;   // altes Streif-Ziel vergessen
+      // Ziel ist die Mitte des nächsten Feldes auf dem Weg
+      let ziel = pfad.length > 1
+        ? { x: pfad[1][0] * TILE, y: pfad[1][1] * TILE }
+        : endZiel;
+      bewegeZu(g, ziel, gTempo, pfad);
+    } else {
+      streife(g, gTempo);
+    }
+  }
+
+  // ---------- Treffer: Spieler respawnt in einer zufälligen Ecke, Gegner laufen weiter ----------
+  if (!secretGeholt && frameCount >= schutzBis && spieler.overlapping(gegner)) {
+    tode++;
+
+    // Ecken aussortieren, bei denen ein Gegner weniger als 6 Felder Weg entfernt ist
+    let sichere = ECKEN.filter(function (e) {
+      for (let g of gegner) {
+        let p = findePfad(zuFeld(g.x), zuFeld(g.y), e[0], e[1]);
+        if (p && p.length - 1 < 6) return false;
+      }
+      return true;
+    });
+
+    // zufällige Ecke wählen (Notfall: irgendeine, falls alle Ecken bedroht sind)
+    let wahl = random(sichere.length > 0 ? sichere : ECKEN);
+    spieler.x = wahl[0] * TILE;
+    spieler.y = wahl[1] * TILE;
+
+    // 1,5 Sekunden Schutz nach dem Respawn
+    schutzBis = frameCount + 90;
+  }
+
+  // Während der Schutzzeit blinkt der Spieler
+  spieler.visible = frameCount >= schutzBis || Math.floor(frameCount / 6) % 2 === 0;
+}
+
+// =====================================================================
+//  HILFSFUNKTIONEN
+// =====================================================================
+
+// Pixel -> Feldnummer (Feld c hat seine Mitte bei x = c * 32)
 function zuFeld(p) {
   return Math.round(p / TILE);
 }
 
+// Millisekunden -> "MM:SS.t"
+function zeitText(ms) {
+  let s = Math.floor(ms / 1000);
+  let min = Math.floor(s / 60);
+  let sek = s % 60;
+  let zehntel = Math.floor((ms % 1000) / 100);
+  return nf(min, 2) + ':' + nf(sek, 2) + '.' + zehntel;
+}
+
+// Steht der Spieler auf der Mitte von Feld (c, r)? (näher als 14 px)
+function aufFeld(c, r) {
+  return Math.hypot(spieler.x - c * TILE, spieler.y - r * TILE) < 14;
+}
+
+// Ist das Feld (Spalte c, Zeile r) innerhalb der Map und keine Wand?
 function istFrei(c, r) {
   return r >= 0 && r < mapPlan.length &&
          c >= 0 && c < mapPlan[0].length &&
          mapPlan[r][c] !== '#';
 }
 
-// Breitensuche: gibt eine Liste von Feldern [[c,r], ...] von Start bis Ziel zurück
+// Zufälliges freies Feld für das Secretorb (mindestens 8 Felder vom Spieler entfernt,
+// nicht der Ausgang, nicht an den Warp-Tunneln)
+function zufallsFeld() {
+  let kandidaten = [];
+  for (let r = 0; r < mapPlan.length; r++) {
+    for (let c = 0; c < mapPlan[r].length; c++) {
+      if (mapPlan[r][c] !== '.') continue;
+      if (c === AUSGANG.c && r === AUSGANG.r) continue;
+      if (c === 0 || c === mapPlan[r].length - 1) continue;
+      if (Math.hypot(c - zuFeld(spieler.x), r - zuFeld(spieler.y)) > 8) kandidaten.push({ c: c, r: r });
+    }
+  }
+  return random(kandidaten);
+}
+
+// Fluchtecke des Feiglings: eine Ecke, die er früher erreicht als der Spieler
+// und die möglichst weit vom Spieler weg liegt. Die gewählte Ecke bleibt gespeichert,
+// bis er sie erreicht hat oder der Spieler näher dran ist als er.
+function fluchtEcke(g) {
+  let gc = zuFeld(g.x), gr = zuFeld(g.y);
+  let pc = zuFeld(spieler.x), pr = zuFeld(spieler.y);
+
+  let e = g.fluchtEcke;
+  if (e) {
+    let dg = findePfad(gc, gr, e[0], e[1]).length - 1;
+    let ds = findePfad(pc, pr, e[0], e[1]).length - 1;
+    if (dg > 0 && ds > dg) return e;
+  }
+
+  let beste = null;
+  let bestScore = -Infinity;
+  for (let k of ECKEN) {
+    let dg = findePfad(gc, gr, k[0], k[1]).length - 1;
+    let ds = findePfad(pc, pr, k[0], k[1]).length - 1;
+    if (dg === 0) continue;               // dort steht er schon
+    if (ds - dg > bestScore) {
+      bestScore = ds - dg;
+      beste = k;
+    }
+  }
+  g.fluchtEcke = beste || ECKEN[0];
+  return g.fluchtEcke;
+}
+
+// Breitensuche (BFS): kürzester Weg von Start- zu Zielfeld.
+// Gibt eine Liste von Feldern [[c,r], ...] von Start bis Ziel zurück,
+// oder null, wenn es keinen Weg gibt.
 function findePfad(startC, startR, zielC, zielR) {
-  let key = (c, r) => c + ',' + r;
-  let queue = [[startC, startR]];
-  let kommtVon = {};
+  let key = (c, r) => c + ',' + r;     // eindeutiger Name pro Feld
+  let queue = [[startC, startR]];      // Felder, die noch untersucht werden
+  let kommtVon = {};                   // merkt sich pro Feld das Vorgängerfeld
   kommtVon[key(startC, startR)] = null;
-  let richtungen = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
   while (queue.length > 0) {
     let [c, r] = queue.shift();
 
+    // Ziel erreicht: Weg über die Vorgänger rückwärts zusammensetzen
     if (c === zielC && r === zielR) {
       let pfad = [];
       let aktuell = [c, r];
@@ -157,9 +576,12 @@ function findePfad(startC, startR, zielC, zielR) {
       return pfad;
     }
 
-    for (let [dc, dr] of richtungen) {
+    // Alle noch unbesuchten freien Nachbarfelder in die Warteschlange
+    for (let [dc, dr] of RICHTUNGEN) {
       let nc = c + dc;
       let nr = r + dr;
+      // ab Phase 2: am linken/rechten Rand auf die andere Seite springen
+      if (phase2 && dr === 0) nc = (nc + mapPlan[0].length) % mapPlan[0].length;
       if (istFrei(nc, nr) && !(key(nc, nr) in kommtVon)) {
         kommtVon[key(nc, nr)] = [c, r];
         queue.push([nc, nr]);
@@ -169,13 +591,29 @@ function findePfad(startC, startR, zielC, zielR) {
   return null; // kein Weg gefunden
 }
 
-// Bewegt den Gegner achsenweise (verhindert Ecken-Schneiden an Wänden)
+// Bewegt einen Gegner entlang des Pfades, immer nur auf EINER Achse.
+// Erst wird in die Mitte des Ganges ausgerichtet, dann gelaufen.
+// So schneidet er keine Ecken und bleibt nicht an Wänden hängen.
 function bewegeZu(g, ziel, tempo, pfad) {
   g.vel.x = 0;
   g.vel.y = 0;
 
+  // Warp-Schritt: erst in die Feldmitte laufen, dann auf die andere Seite springen
+  if (pfad.length > 1 && Math.abs(pfad[1][0] - pfad[0][0]) > 1) {
+    let mitteX = zuFeld(g.x) * TILE;
+    if (Math.abs(g.x - mitteX) < 3) {
+      g.x = pfad[1][0] * TILE;
+    } else {
+      g.vel.x = Math.sign(mitteX - g.x) * tempo;
+    }
+    return;
+  }
+
+  // Mitte des Feldes, auf dem der Gegner gerade steht
   let cx = zuFeld(g.x) * TILE;
   let cy = zuFeld(g.y) * TILE;
+
+  // Geht der nächste Schritt seitlich oder nach oben/unten?
   let horizontal = pfad.length > 1 && pfad[1][0] !== pfad[0][0];
   let vertikal   = pfad.length > 1 && pfad[1][1] !== pfad[0][1];
 
@@ -184,12 +622,52 @@ function bewegeZu(g, ziel, tempo, pfad) {
     if (Math.abs(g.y - cy) > 1) g.vel.y = Math.sign(cy - g.y) * tempo;
     else g.vel.x = Math.sign(ziel.x - g.x) * tempo;
   } else if (vertikal) {
+    // erst in die Mitte der Spalte, dann hoch/runter laufen
     if (Math.abs(g.x - cx) > 1) g.vel.x = Math.sign(cx - g.x) * tempo;
     else g.vel.y = Math.sign(ziel.y - g.y) * tempo;
   } else {
-    // gleiches Feld wie der Spieler: direkt hin
-    g.vel.x = Math.sign(ziel.x - g.x) * tempo;
-    g.vel.y = Math.sign(ziel.y - g.y) * tempo;
+    // schon auf dem Zielfeld: direkt zum Zielpunkt (Toleranz von 1 px gegen Zittern)
+    g.vel.x = Math.abs(ziel.x - g.x) > 1 ? Math.sign(ziel.x - g.x) * tempo : 0;
+    g.vel.y = Math.abs(ziel.y - g.y) > 1 ? Math.sign(ziel.y - g.y) * tempo : 0;
   }
 }
- 
+
+// Zufälliges Herumstreifen, Feld für Feld.
+// An jedem Feld wird ein zufälliger freier Nachbar gewählt, ohne gleich
+// wieder umzudrehen (außer in Sackgassen).
+function streife(g, tempo) {
+  let c = zuFeld(g.x);
+  let r = zuFeld(g.y);
+
+  // Sind wir am aktuellen Streif-Ziel angekommen (oder gibt es noch keins)?
+  let angekommen = g.nachsteC == null ||
+    (Math.abs(g.x - g.nachsteC * TILE) < 2 && Math.abs(g.y - g.nachsteR * TILE) < 2);
+
+  if (angekommen) {
+    // Alle freien Nachbarfelder sammeln, außer dem, von dem wir kamen
+    let optionen = [];
+    for (let [dc, dr] of RICHTUNGEN) {
+      let nc = c + dc;
+      let nr = r + dr;
+      if (!istFrei(nc, nr)) continue;
+      if (nc === g.vorC && nr === g.vorR) continue;
+      optionen.push([nc, nr]);
+    }
+    // Sackgasse: dann doch zurück
+    if (optionen.length === 0) optionen.push([g.vorC ?? c, g.vorR ?? r]);
+
+    let wahl = random(optionen);
+    g.vorC = c;
+    g.vorR = r;
+    g.nachsteC = wahl[0];
+    g.nachsteR = wahl[1];
+  }
+
+  // Zum gewählten Nachbarfeld laufen
+  bewegeZu(
+    g,
+    { x: g.nachsteC * TILE, y: g.nachsteR * TILE },
+    tempo,
+    [[c, r], [g.nachsteC, g.nachsteR]]
+  );
+}
