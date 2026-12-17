@@ -18,7 +18,7 @@ const SPIELER_DREHTEMPO = 0.5, SPIELER_BLICK_OFFSET = 180;
 const MUMIE_DREHEN = true, MUMIE_DREHTEMPO = 0.3, MUMIE_BLICK_OFFSET = -180;
  
 // ===================== VARIABLEN =====================
-let spieler, gegner;
+let spielerlv2, gegner;
 let spielerDX = 0, spielerDY = 0;
 let spielerWinkel = 90;          // 0 = oben, 90 = rechts, 180 = unten, -90 = links
 let startMs = 0, spielZeit = 0;
@@ -111,11 +111,11 @@ function setup() {
   // Gegner blockieren sich nicht gegenseitig
   for (let a of typGruppen) for (let b of typGruppen) a[0].overlaps(b[0]);
  
-  spieler = new Sprite(32, 32, 24, 24);
-  spieler.rotationLock = true;
-  spieler.animVersatz = 0;
-  spieler.draw = () => zeichneFigur(spieler, spielerAblauf, ANI_TAKT_SPIELER, 22, spielerWinkel + SPIELER_BLICK_OFFSET);
-  spieler.overlaps(gegner);
+  spielerlv2 = new Sprite(32, 32, 24, 24);
+  spielerlv2.rotationLock = true;
+  spielerlv2.animVersatz = 0;
+  spielerlv2.draw = () => zeichneFigur(spielerlv2, spielerAblauf, ANI_TAKT_SPIELER, 22, spielerWinkel + SPIELER_BLICK_OFFSET);
+  spielerlv2.overlaps(gegner);
  
   baueBoden();
   punkte = freieFelder();
@@ -138,20 +138,20 @@ function draw() {
   // ----- Steuerung -----
   let tempo = SPIELER_TEMPO;
   let taste = (a, b) => kb.pressing(a) || kb.pressing(b);
-  spieler.vel.x = 0;
-  spieler.vel.y = 0;
-  if (taste('left', 'a')) spieler.vel.x = -tempo;
-  if (taste('right', 'd')) spieler.vel.x = tempo;
-  if (taste('up', 'w')) spieler.vel.y = -tempo;
-  if (taste('down', 's')) spieler.vel.y = tempo;
+  spielerlv2.vel.x = 0;
+  spielerlv2.vel.y = 0;
+  if (taste('left', 'a')) spielerlv2.vel.x = -tempo;
+  if (taste('right', 'd')) spielerlv2.vel.x = tempo;
+  if (taste('up', 'w')) spielerlv2.vel.y = -tempo;
+  if (taste('down', 's')) spielerlv2.vel.y = tempo;
  
-  if (spieler.vel.x !== 0 || spieler.vel.y !== 0) {
-    spielerDX = Math.sign(spieler.vel.x);
-    spielerDY = Math.sign(spieler.vel.y);
+  if (spielerlv2.vel.x !== 0 || spielerlv2.vel.y !== 0) {
+    spielerDX = Math.sign(spielerlv2.vel.x);
+    spielerDY = Math.sign(spielerlv2.vel.y);
     spielerWinkel = dreheZu(spielerWinkel, spielerDX, spielerDY, SPIELER_DREHTEMPO);
   }
  
-  let sc = zuFeld(spieler.x), sr = zuFeld(spieler.y);
+  let sc = zuFeld(spielerlv2.x), sr = zuFeld(spielerlv2.y);
  
   // Spur aktualisieren
   let letzte = spur[spur.length - 1];
@@ -161,20 +161,20 @@ function draw() {
   }
  
   // In der Gangmitte einrasten
-  if (spieler.vel.x !== 0 && spieler.vel.y === 0 && istFrei(sc + Math.sign(spieler.vel.x), sr)) {
-    let dy = sr * TILE - spieler.y;
-    if (Math.abs(dy) < 10) spieler.vel.y = Math.sign(dy) * Math.min(Math.abs(dy), tempo);
+  if (spielerlv2.vel.x !== 0 && spielerlv2.vel.y === 0 && istFrei(sc + Math.sign(spielerlv2.vel.x), sr)) {
+    let dy = sr * TILE - spielerlv2.y;
+    if (Math.abs(dy) < 10) spielerlv2.vel.y = Math.sign(dy) * Math.min(Math.abs(dy), tempo);
   }
-  if (spieler.vel.y !== 0 && spieler.vel.x === 0 && istFrei(sc, sr + Math.sign(spieler.vel.y))) {
-    let dx = sc * TILE - spieler.x;
-    if (Math.abs(dx) < 10) spieler.vel.x = Math.sign(dx) * Math.min(Math.abs(dx), tempo);
+  if (spielerlv2.vel.y !== 0 && spielerlv2.vel.x === 0 && istFrei(sc, sr + Math.sign(spielerlv2.vel.y))) {
+    let dx = sc * TILE - spielerlv2.x;
+    if (Math.abs(dx) < 10) spielerlv2.vel.x = Math.sign(dx) * Math.min(Math.abs(dx), tempo);
   }
  
   // Kartenrand und Warp-Tunnel
-  let breite = mapPlan[0].length * TILE, hoehe = mapPlan.length * TILE, halb = spieler.w / 2;
-  if (spieler.x < 0) spieler.x = breite - TILE;
-  if (spieler.x > breite - TILE) spieler.x = 0;
-  spieler.y = constrain(spieler.y, halb, hoehe - halb);
+  let breite = mapPlan[0].length * TILE, hoehe = mapPlan.length * TILE, halb = spielerlv2.w / 2;
+  if (spielerlv2.x < 0) spielerlv2.x = breite - TILE;
+  if (spielerlv2.x > breite - TILE) spielerlv2.x = 0;
+  spielerlv2.y = constrain(spielerlv2.y, halb, hoehe - halb);
  
   // Punkte einsammeln
   punkte = punkte.filter(p => !aufFeld(p.c, p.r));
@@ -269,12 +269,12 @@ function draw() {
     }
  
     let gc = zuFeld(g.x), gr = zuFeld(g.y);
-    let pc = zuFeld(spieler.x), pr = zuFeld(spieler.y);
+    let pc = zuFeld(spielerlv2.x), pr = zuFeld(spielerlv2.y);
     let pfadSpieler = findePfad(gc, gr, pc, pr);
     let dist = pfadSpieler ? pfadSpieler.length - 1 : Infinity;
  
     let pfad = null;
-    let endZiel = { x: spieler.x, y: spieler.y };
+    let endZiel = { x: spielerlv2.x, y: spielerlv2.y };
     let verfolgen = false;
  
     if (g.typ === 'jaeger') {                       // immer direkt hinter dir her
@@ -327,11 +327,11 @@ function draw() {
  
   // ----- Treffer -----
   if (!ende && !secretGeholt && frameCount >= schutzBis) {
-    let getroffen = gegner.some(g => frameCount >= g.freigabe && spieler.overlapping(g));
+    let getroffen = gegner.some(g => frameCount >= g.freigabe && spielerlv2.overlapping(g));
  
     if (getroffen) {
       tode++;
-      schaedel.push({ c: zuFeld(spieler.x), r: zuFeld(spieler.y) });
+      schaedel.push({ c: zuFeld(spielerlv2.x), r: zuFeld(spielerlv2.y) });
  
       // Schlüsselphase: alle Schlüssel erscheinen wieder (ein offenes Secretorb verschwindet)
       if (phase2 && !secretGeholt) {
@@ -346,9 +346,9 @@ function draw() {
       }));
  
       let wahl = random(sichere.length > 0 ? sichere : ECKEN);
-      spieler.x = wahl[0] * TILE;
-      spieler.y = wahl[1] * TILE;
-      spieler.vel.x = spieler.vel.y = 0;
+      spielerlv2.x = wahl[0] * TILE;
+      spielerlv2.y = wahl[1] * TILE;
+      spielerlv2.vel.x = spielerlv2.vel.y = 0;
       spur = [[wahl[0], wahl[1]]];
  
       // 1,5 s Schutz, Gegner warten kurz
@@ -358,7 +358,7 @@ function draw() {
   }
  
   // Blinken während der Schutzzeit
-  spieler.visible = frameCount >= schutzBis || Math.floor(frameCount / 6) % 2 === 0;
+  spielerlv2.visible = frameCount >= schutzBis || Math.floor(frameCount / 6) % 2 === 0;
 }
  
 // ===================== GRAFIK =====================
@@ -435,7 +435,7 @@ function zeitText(ms) {
 }
  
 // Steht der Spieler auf der Mitte von Feld (c, r)?
-const aufFeld = (c, r) => Math.hypot(spieler.x - c * TILE, spieler.y - r * TILE) < 14;
+const aufFeld = (c, r) => Math.hypot(spielerlv2.x - c * TILE, spielerlv2.y - r * TILE) < 14;
  
 // Feld innerhalb der Map und keine Wand?
 const istFrei = (c, r) => r >= 0 && r < mapPlan.length && c >= 0 && c < mapPlan[0].length && mapPlan[r][c] !== '#';
@@ -453,7 +453,7 @@ function freieFelder() {
 function zufallsFeld() {
   return random(freieFelder().filter(f =>
     !(f.c === AUSGANG.c && f.r === AUSGANG.r) &&
-    Math.hypot(f.c - zuFeld(spieler.x), f.r - zuFeld(spieler.y)) > 8));
+    Math.hypot(f.c - zuFeld(spielerlv2.x), f.r - zuFeld(spielerlv2.y)) > 8));
 }
  
 // Weglänge in Feldern
@@ -462,7 +462,7 @@ const laenge = (a, b, c, d) => findePfad(a, b, c, d).length - 1;
 // Fluchtecke des Feiglings: früher dort als der Spieler und möglichst weit weg von ihm.
 // Bleibt gespeichert, bis erreicht oder der Spieler näher dran ist.
 function fluchtEcke(g) {
-  let gc = zuFeld(g.x), gr = zuFeld(g.y), pc = zuFeld(spieler.x), pr = zuFeld(spieler.y);
+  let gc = zuFeld(g.x), gr = zuFeld(g.y), pc = zuFeld(spielerlv2.x), pr = zuFeld(spielerlv2.y);
  
   let e = g.fluchtEcke;
   if (e) {
