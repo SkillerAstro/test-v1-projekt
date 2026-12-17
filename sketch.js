@@ -15,10 +15,10 @@ const VERZOEGERUNG = { jaeger: 0, lauerer: 120, zufaller: 240, feigling: 360 };
 // Die vier Laufrichtungen als [Spalte, Zeile]-Schritte
 const RICHTUNGEN = [[1, 0], [-1, 0], [0, 1], [0, -1]];
 
-// Superorbs: Felder [Spalte, Zeile], an denen die 4 Superorbs liegen
+// Schlüssel (früher Superorbs): Felder [Spalte, Zeile], an denen die 4 Schlüssel liegen
 const ORB_FELDER = [[4, 4], [19, 4], [4, 11], [19, 11]];
 
-// Ausgang: Feld, auf dem das Spiel endet (öffnet sich nach allen 4 Superorbs)
+// Ausgang: Feld, auf dem das Spiel endet (öffnet sich nach allen 4 Schlüsseln)
 const AUSGANG = { c: 1, r: 7 };
 
 // Die vier Ecken als [Spalte, Zeile]
@@ -30,6 +30,16 @@ const ABSTAND = 1;
 // So lange (in Frames) wird der Warp-Hinweis angezeigt (180 = 3 Sekunden)
 const HINWEIS_DAUER = 180;
 
+// Animation: so viele Frames bleibt ein Animationsbild stehen (kleiner = schneller)
+const ANI_TAKT_SPIELER = 5;
+const ANI_TAKT_MUMIE = 8;
+
+// Drehung des Spielers: Die Oberseite des Bildes (roter Punkt) zeigt in Laufrichtung.
+// SPIELER_DREHTEMPO: 1 = sofort drehen, kleiner = weicher eindrehen (z. B. 0.3)
+// SPIELER_BLICK_OFFSET: falls "vorne" im Bild woanders liegt (in Grad, z. B. 90, 180, -90)
+const SPIELER_DREHTEMPO = 0.3;
+const SPIELER_BLICK_OFFSET = 0;
+
 // =====================================================================
 //  GLOBALE VARIABLEN
 // =====================================================================
@@ -39,6 +49,7 @@ let gegner;
 let waende;
 let spielerDX = 0;
 let spielerDY = 0;
+let spielerWinkel = 90;   // aktuelle Blickrichtung in Grad (0 = oben, 90 = rechts, 180 = unten, -90 = links)
 
 // Timer: Startzeit in ms und bisher gebrauchte Zeit
 let startMs = 0;
@@ -48,16 +59,19 @@ let spielZeit = 0;
 let punkte = [];
 let tode = 0;
 
+// Felder, auf denen der Spieler gestorben ist (dort liegt ein Schädel im Sand)
+let schaedel = [];
+
 // Frame, bis zu dem der Spieler nach einem Respawn nicht getroffen werden kann
 let schutzBis = 0;
 
 // Frame, bis zu dem der Hinweis "Gegner können warpen" angezeigt wird
 let hinweisBis = 0;
 
-// Superorbs: noch nicht eingesammelte Orbs als {c, r}, das Secretorb (oder null),
+// Schlüssel: noch nicht eingesammelte Schlüssel als {c, r}, das Secretorb (oder null),
 // ob das Secretorb schon geholt wurde, und ob das Spiel zu Ende ist
 let orbs = [];
-let phase2 = false;     // false = erst alle Punkte sammeln, true = Superorbs, Ausgang und Warps aktiv
+let phase2 = false;     // false = erst alle Punkte sammeln, true = Schlüssel, Ausgang und Warps aktiv
 let secretOrb = null;
 let secretGeholt = false;
 let ende = false;
@@ -66,9 +80,14 @@ let ende = false;
 // Nach dem Secretorb laufen die Gegner in einer Reihe auf dieser Spur hinter dir her
 let spur = [];
 
-// Eigene Bilder
-let spielerBild;
-let wandBild;
+// Grafiken
+let spielerAblauf = [];   // Laufanimation des Spielers (Bilder, mit Wiederholungen)
+let mumieAblauf = [];     // Laufanimation der Mumien
+let mauerBilder = [];     // mauer_1 ... mauer_4
+let sandBilder = [];      // sand1, sand2, sand_3
+let schaedelBild;
+let schluesselBild;
+let bodenPlan = [];       // pro Feld das gewählte Hintergrundbild (Sand oder Mauer)
 
 // =====================================================================
 //  MAP
@@ -101,35 +120,66 @@ let mapPlan = [
 // =====================================================================
 
 function preload() {
-  // Lege deine PNG-Bilder in denselben Ordner und entferne die //:
-  // spielerBild = loadImage('spieler.png');
-  // wandBild = loadImage('wand.png');
+  // Spieler: 5 Einzelbilder
+  let sp = {
+    ebene:  loadImage('player_0002_Ebene-1.png'),
+    rechts1: loadImage('player_0003_rechts-1.png'),
+    rechts: loadImage('player_0004_rechts.png'),
+    links1: loadImage('player_0001_links-1.png'),
+    links:  loadImage('player_0000_links.png')
+  };
+  // Ablauf: Mitte, rechts 1, rechts, rechts 1, Mitte, links 1, links, links 1, (wieder von vorn)
+  // Manche Bilder kommen mehrmals vor, sie werden aber nur einmal geladen.
+  spielerAblauf = [sp.ebene, sp.rechts1, sp.rechts, sp.rechts1,
+                   sp.ebene, sp.links1, sp.links, sp.links1];
+
+  // Mumie: nur 4 Bilder (Ebene-1 und Ebene-2 sind fast gleich, sie dienen als Mitte)
+  let mu = {
+    links:  loadImage('mumie_0000_links.png'),
+    ebene2: loadImage('mumie_0001_Ebene-2.png'),
+    ebene1: loadImage('mumie_0002_Ebene-1.png'),
+    rechts: loadImage('mumie_0003_rechts.png')
+  };
+  // Ablauf: Mitte, rechts, Mitte, links, (wieder von vorn)
+  mumieAblauf = [mu.ebene1, mu.rechts, mu.ebene2, mu.links];
+
+  mauerBilder = [
+    loadImage('mauer_1.png'),
+    loadImage('mauer_2.png'),
+    loadImage('mauer_3.png'),
+    loadImage('mauer_4.png')      // schlichte Mauer ohne Verzierung
+  ];
+  sandBilder = [
+    loadImage('sand1.png'),
+    loadImage('sand2.png'),
+    loadImage('sand_3.png')
+  ];
+  schaedelBild = loadImage('sand_schaedel.png');
+  schluesselBild = loadImage('schluessel.png');
 }
 
 function setup() {
   new Canvas(800, 600);
   world.gravity.y = 0;      // keine Schwerkraft nötig
-  noSmooth();
+  noSmooth();               // Pixelgrafik scharf lassen
 
-  // Wände
+  // Wände: bleiben als unsichtbare Hindernisse, gezeichnet werden sie im Hintergrund
   waende = new Group();
   waende.collider = 'static';
   waende.w = 32;
   waende.h = 32;
   waende.tile = '#';            // jedes '#' in mapPlan wird eine Wand
-  waende.color = 'yellow';
-  waende.stroke = 'yellow';
-  if (wandBild) waende.img = wandBild;
+  waende.visible = false;
 
   // Gegner
   gegner = new Group();
 
   let defs = [
-    // [Zeichen in der Map, Farbe, Typ]
-    ['g', 'red',    'jaeger'],
-    ['p', 'pink',   'lauerer'],
-    ['z', 'cyan',   'zufaller'],
-    ['f', 'orange', 'feigling']
+    // [Zeichen in der Map, Typ]
+    ['g', 'jaeger'],
+    ['p', 'lauerer'],
+    ['z', 'zufaller'],
+    ['f', 'feigling']
   ];
 
   let typGruppen = [];
@@ -138,19 +188,27 @@ function setup() {
     gr.tile = d[0];
     gr.w = 24;
     gr.h = 24;
-    gr.color = d[1];
     gr.rotationLock = true;
-    typGruppen.push([gr, d[2]]);
+    typGruppen.push([gr, d[1]]);
   }
 
   // Map aufbauen (erzeugt Wände und Gegner)
   new Tiles(mapPlan, 0, 0, 32, 32);
 
-  // Jedem Gegner Typ und Wartezeit geben
+  // Sicherheitshalber: alle Wände unsichtbar (der Hintergrund zeigt sie)
+  for (let w of waende) w.visible = false;
+
+  // Jedem Gegner Typ, Wartezeit und Mumien-Grafik geben
+  let nr = 0;
   for (let [gr, typ] of typGruppen) {
     for (let s of gr) {
       s.typ = typ;                      // bestimmt das Verhalten in draw()
       s.freigabe = VERZOEGERUNG[typ];   // Frame, ab dem er losläuft
+      s.animVersatz = nr * 2;           // damit nicht alle im Gleichschritt laufen
+      nr++;
+      s.draw = function () {
+        zeichneFigur(s, mumieAblauf, ANI_TAKT_MUMIE, 32);
+      };
       gegner.add(s);
     }
   }
@@ -165,12 +223,16 @@ function setup() {
   // Spieler
   spieler = new Sprite(32, 32, 24, 24);
   spieler.rotationLock = true;
-  spieler.color = 'green';
-  spieler.stroke = 'orange';
-  if (spielerBild) spieler.img = spielerBild;
+  spieler.animVersatz = 0;
+  spieler.draw = function () {
+    zeichneFigur(spieler, spielerAblauf, ANI_TAKT_SPIELER, 22, spielerWinkel + SPIELER_BLICK_OFFSET);
+  };
 
   // Treffer erkennen wir unten selbst mit overlapping()
   spieler.overlaps(gegner);
+
+  // Hintergrund (Sand und Mauern) einmal vorzeichnen
+  baueBoden();
 
   // Punkte: auf jedes freie Feld ('.') kommt ein Punkt, außer an den Warp-Tunneln
   for (let r = 0; r < mapPlan.length; r++) {
@@ -192,6 +254,20 @@ function draw() {
   background(0);
   if (!ende) spielZeit = millis() - startMs;
 
+  // ---------- Hintergrund: Sand, Mauern und Schädel ----------
+  // Feld c hat seine Mitte bei x = c * 32, deshalb 16 px nach links/oben versetzen
+  push();
+  imageMode(CORNER);
+  for (let r = 0; r < mapPlan.length; r++) {
+    for (let c = 0; c < mapPlan[r].length; c++) {
+      zeichneBild(bodenPlan[r][c], c * TILE - TILE / 2, r * TILE - TILE / 2, TILE, false);
+    }
+  }
+  for (let s of schaedel) {
+    zeichneBild(schaedelBild, s.c * TILE - TILE / 2, s.r * TILE - TILE / 2, TILE, false);
+  }
+  pop();
+
   // ---------- Steuerung Spieler ----------
   spieler.vel.x = 0;
   spieler.vel.y = 0;
@@ -207,6 +283,12 @@ function draw() {
   if (spieler.vel.x !== 0 || spieler.vel.y !== 0) {
     spielerDX = Math.sign(spieler.vel.x);
     spielerDY = Math.sign(spieler.vel.y);
+
+    // Zielwinkel aus der Laufrichtung (auch diagonal) und auf dem kürzesten Weg eindrehen
+    let zielWinkel = Math.atan2(spielerDX, -spielerDY) * 180 / Math.PI;
+    let diff = ((zielWinkel - spielerWinkel + 540) % 360 + 360) % 360 - 180;
+    spielerWinkel += diff * SPIELER_DREHTEMPO;
+    spielerWinkel = ((spielerWinkel + 180) % 360 + 360) % 360 - 180;
   }
 
   let sc = zuFeld(spieler.x);
@@ -253,7 +335,7 @@ function draw() {
   }
 
   // ---------- Phase 2 ----------
-  // Alle Punkte gesammelt: Superorbs erscheinen, alle Gegner laufen mit 90 % des
+  // Alle Punkte gesammelt: Schlüssel erscheinen, alle Gegner laufen mit 90 % des
   // Spielertempos und dürfen die Warp-Tunnel benutzen (kurzer Hinweis)
   if (!phase2 && punkte.length === 0) {
     phase2 = true;
@@ -261,7 +343,7 @@ function draw() {
     orbs = ORB_FELDER.map(function (f) { return { c: f[0], r: f[1] }; });
   }
 
-  // Superorbs einsammeln; sind alle 4 geholt, erscheint das Secretorb
+  // Schlüssel einsammeln; sind alle 4 geholt, erscheint das Secretorb
   for (let i = orbs.length - 1; i >= 0; i--) {
     let o = orbs[i];
     if (aufFeld(o.c, o.r)) {
@@ -273,18 +355,16 @@ function draw() {
   // Secretorb einsammeln: Spruch anzeigen, Spieler und alle Gegner werden rot
   if (secretOrb && aufFeld(secretOrb.c, secretOrb.r)) {
     secretOrb = null;
-    secretGeholt = true;
-    spieler.color = 'red';
-    for (let g of gegner) g.color = 'red';
+    secretGeholt = true;   // färbt Spieler und Mumien rot (siehe zeichneFigur)
   }
 
-  // Ausgang: offen, sobald alle 4 Superorbs geholt sind. Betreten beendet das Spiel
+  // Ausgang: offen, sobald alle 4 Schlüssel geholt sind. Betreten beendet das Spiel
   let ausgangOffen = phase2 && orbs.length === 0;
   if (ausgangOffen && aufFeld(AUSGANG.c, AUSGANG.r)) {
     ende = true;
   }
 
-  // ---------- Ausgang und Orbs zeichnen ----------
+  // ---------- Ausgang und Schlüssel zeichnen ----------
   push();
   rectMode(CENTER);
   textAlign(CENTER, CENTER);
@@ -296,18 +376,14 @@ function draw() {
     fill(255);
     text('EXIT', AUSGANG.c * TILE, AUSGANG.r * TILE);
   }
+  pop();
 
-  let puls = 14 + 3 * Math.sin(frameCount * 0.1);
-  stroke(255);
-  fill(255, 215, 0);
   for (let o of orbs) {
-    circle(o.c * TILE, o.r * TILE, puls);
+    zeichneSchluessel(o.c, o.r, false);
   }
   if (secretOrb) {
-    fill(200, 80, 255);
-    circle(secretOrb.c * TILE, secretOrb.r * TILE, puls);
+    zeichneSchluessel(secretOrb.c, secretOrb.r, true);   // lila eingefärbt
   }
-  pop();
 
   // ---------- Punkte, Anzeigen und Hinweise zeichnen ----------
   push();
@@ -333,10 +409,10 @@ function draw() {
   textAlign(CENTER, CENTER);
   text('Zeit: ' + zeitText(spielZeit), 384, 560);
 
-  // Orb-Zähler rechts
+  // Schlüssel-Zähler rechts
   textAlign(RIGHT, CENTER);
   if (phase2) {
-    text('Orbs: ' + (ORB_FELDER.length - orbs.length) + '/' + ORB_FELDER.length, 750, 560);
+    text('Schlüssel: ' + (ORB_FELDER.length - orbs.length) + '/' + ORB_FELDER.length, 750, 560);
   }
 
   // Spruch des Secretorbs unten in der Mitte
@@ -391,12 +467,12 @@ function draw() {
     let endZiel = { x: spieler.x, y: spieler.y };   // Zielpunkt, falls er schon auf dem Zielfeld steht
     let verfolgen = false;                          // true = zielgerichtet laufen, false = herumstreifen
 
-    // ----- Jäger (rot): immer direkt hinter dir her -----
+    // ----- Jäger: immer direkt hinter dir her -----
     if (g.typ === 'jaeger') {
       verfolgen = dist <= SICHTWEITE;
       pfad = pfadSpieler;
 
-    // ----- Lauerer (rosa): will dir den Weg abschneiden -----
+    // ----- Lauerer: will dir den Weg abschneiden -----
     } else if (g.typ === 'lauerer') {
       if (dist <= 3) {
         // ganz nah: direkt zum Spieler, sonst kreist er um dich herum
@@ -416,12 +492,12 @@ function draw() {
         verfolgen = pfad !== null && dist <= SICHTWEITE;
       }
 
-    // ----- Zufaller (cyan): streift herum, greift nur bei großer Nähe an -----
+    // ----- Zufaller: streift herum, greift nur bei großer Nähe an -----
     } else if (g.typ === 'zufaller') {
       verfolgen = dist <= 5;
       pfad = pfadSpieler;
 
-    // ----- Feigling (orange): greift aus der Ferne an, flieht aus der Nähe -----
+    // ----- Feigling: greift aus der Ferne an, flieht aus der Nähe -----
     } else if (g.typ === 'feigling') {
       verfolgen = true;
       // Hysterese: ab 6 Feldern flieht er, erst ab 9 Feldern greift er wieder an.
@@ -457,6 +533,11 @@ function draw() {
   if (!secretGeholt && frameCount >= schutzBis && spieler.overlapping(gegner)) {
     tode++;
 
+    // An der Stelle des Todes bleibt ein Schädel im Sand liegen
+    let tc = zuFeld(spieler.x), tr = zuFeld(spieler.y);
+    let schonDa = schaedel.some(function (s) { return s.c === tc && s.r === tr; });
+    if (!schonDa && istFrei(tc, tr)) schaedel.push({ c: tc, r: tr });
+
     // Ecken aussortieren, bei denen ein Gegner weniger als 6 Felder Weg entfernt ist
     let sichere = ECKEN.filter(function (e) {
       for (let g of gegner) {
@@ -477,6 +558,73 @@ function draw() {
 
   // Während der Schutzzeit blinkt der Spieler
   spieler.visible = frameCount >= schutzBis || Math.floor(frameCount / 6) % 2 === 0;
+}
+
+// =====================================================================
+//  GRAFIK-FUNKTIONEN
+// =====================================================================
+
+// Wählt einmal für jedes Feld das Hintergrundbild aus (damit es nicht flackert).
+// Mauer: meist die schlichte (mauer_4), manchmal eine verzierte (mauer_1 bis 3).
+function baueBoden() {
+  for (let r = 0; r < mapPlan.length; r++) {
+    bodenPlan[r] = [];
+    for (let c = 0; c < mapPlan[r].length; c++) {
+      if (mapPlan[r][c] === '#') {
+        bodenPlan[r][c] = random() < 0.6 ? mauerBilder[3] : random(mauerBilder.slice(0, 3));
+      } else {
+        bodenPlan[r][c] = random(sandBilder);   // auch unter den Gegner-Startfeldern liegt Sand
+      }
+    }
+  }
+}
+
+// Zeichnet ein Bild immer in seiner echten Größe. "nativ" ist die Breite der
+// Originaldatei in Pixeln (Kachel 32, Mumie 32, Spieler 22, Schlüssel 32).
+// Die Höhe wird danach berechnet. So bleibt das Bild gleich groß, egal wie die
+// Umgebung die Bildgröße meldet (z. B. bei Bildschirm-Skalierung von 150 %).
+function zeichneBild(bild, x, y, nativ, zentriert) {
+  if (!bild || !bild.width) return;
+  let w = nativ;
+  let h = Math.round(bild.height * nativ / bild.width);
+  if (zentriert) {
+    x -= Math.floor(w / 2);
+    y -= Math.floor(h / 2);
+  }
+  image(bild, x, y, w, h);
+}
+
+// Zeichnet eine animierte Figur (Spieler oder Mumie) in der Mitte ihres Sprites.
+// Steht die Figur, zeigt sie das erste Bild des Ablaufs; läuft sie, läuft der Ablauf durch.
+// Nach dem Secretorb werden alle Figuren rot eingefärbt.
+function zeichneFigur(sp, ablauf, takt, nativ, winkel) {
+  let bewegt = sp.vel.x !== 0 || sp.vel.y !== 0;
+  sp.animZaehler = bewegt ? (sp.animZaehler || 0) + 1 : 0;
+
+  let versatz = bewegt ? (sp.animVersatz || 0) : 0;
+  let i = Math.floor((sp.animZaehler + versatz) / takt) % ablauf.length;
+  let bild = ablauf[i];
+
+  push();
+  imageMode(CORNER);
+  if (winkel) {
+    angleMode(DEGREES);
+    rotate(winkel);          // um die Mitte des Sprites drehen
+  }
+  if (secretGeholt) tint(255, 70, 70);
+  zeichneBild(bild, 0, 0, nativ, true);
+  pop();
+}
+
+// Zeichnet einen Schlüssel auf Feld (c, r), mit leichtem Auf und Ab.
+// lila = true färbt ihn für das Secretorb ein.
+function zeichneSchluessel(c, r, lila) {
+  let wippe = Math.round(2 * Math.sin(frameCount * 0.1));
+  push();
+  imageMode(CORNER);
+  if (lila) tint(200, 80, 255);
+  zeichneBild(schluesselBild, c * TILE, r * TILE + wippe, 32, true);
+  pop();
 }
 
 // =====================================================================
