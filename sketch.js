@@ -37,11 +37,14 @@ const ANI_TAKT_MUMIE = 8;
 // Drehung des Spielers: Die Oberseite des Bildes (roter Punkt) zeigt in Laufrichtung.
 // SPIELER_DREHTEMPO: 1 = sofort drehen, kleiner = weicher eindrehen (z. B. 0.3)
 // SPIELER_BLICK_OFFSET: falls "vorne" im Bild woanders liegt (in Grad, z. B. 90, 180, -90)
-const SPIELER_DREHTEMPO = 0.3;
-const SPIELER_BLICK_OFFSET = 0;
+const SPIELER_DREHTEMPO = 0.5;
+const SPIELER_BLICK_OFFSET = 180;
  
-// Drehung der Mumien: Im Bild schauen sie nach unten (rote Augen), deshalb Offset -180.
+// Mumien: false = bleiben aufrecht und werden nur nach links/rechts gespiegelt,
+//         true  = drehen sich wie der Spieler in Laufrichtung (oben = auf dem Kopf)
+// Im Bild schauen sie nach unten (rote Augen), deshalb Offset -180 beim Drehen.
 // MUMIE_DREHTEMPO: 1 = sofort drehen, kleiner = weicher eindrehen
+const MUMIE_DREHEN = true;
 const MUMIE_DREHTEMPO = 0.3;
 const MUMIE_BLICK_OFFSET = -180;
  
@@ -127,26 +130,26 @@ let mapPlan = [
 function preload() {
   // Spieler: 5 Einzelbilder
   let sp = {
-    ebene:  loadImage('player_0002_Ebene-1.png'),
+    ebene:   loadImage('player_0002_Ebene-1.png'),
     rechts1: loadImage('player_0003_rechts-1.png'),
-    rechts: loadImage('player_0004_rechts.png'),
-    links1: loadImage('player_0001_links-1.png'),
-    links:  loadImage('player_0000_links.png')
+    rechts:  loadImage('player_0004_rechts.png'),
+    links1:  loadImage('player_0001_links-1.png'),
+    links:   loadImage('player_0000_links.png')
   };
   // Ablauf: Mitte, rechts 1, rechts, rechts 1, Mitte, links 1, links, links 1, (wieder von vorn)
   // Manche Bilder kommen mehrmals vor, sie werden aber nur einmal geladen.
   spielerAblauf = [sp.ebene, sp.rechts1, sp.rechts, sp.rechts1,
                    sp.ebene, sp.links1, sp.links, sp.links1];
  
-  // Mumie: nur 4 Bilder (Ebene-1 und Ebene-2 sind fast gleich, sie dienen als Mitte)
+  // Mumie: 4 Bilder, 30x31 px (mitte und mitte-1 sind fast gleich)
   let mu = {
-    links:  loadImage('mumie_0000_links.png'),
-    ebene2: loadImage('mumie_0001_Ebene-2.png'),
-    ebene1: loadImage('mumie_0002_Ebene-1.png'),
-    rechts: loadImage('mumie_0003_rechts.png')
+    links:  loadImage('Unbenannt-1_0000_links.png'),
+    rechts: loadImage('Unbenannt-1_0001_rechts.png'),
+    mitte:  loadImage('Unbenannt-1_0003_mitte.png'),
+    mitte1: loadImage('Unbenannt-1_0002_mitte-1.png')
   };
   // Ablauf: Mitte, rechts, Mitte, links, (wieder von vorn)
-  mumieAblauf = [mu.ebene1, mu.rechts, mu.ebene2, mu.links];
+  mumieAblauf = [mu.mitte, mu.rechts, mu.mitte1, mu.links];
  
   mauerBilder = [
     loadImage('mauer_1.png'),
@@ -213,8 +216,15 @@ function setup() {
       s.winkel = 180;                   // Blickrichtung am Start: nach unten
       nr++;
       s.draw = function () {
-        richteAus(s);
-        zeichneFigur(s, mumieAblauf, ANI_TAKT_MUMIE, 32, s.winkel + MUMIE_BLICK_OFFSET);
+        if (MUMIE_DREHEN) {
+          richteAus(s);
+          zeichneFigur(s, mumieAblauf, ANI_TAKT_MUMIE, 30, s.winkel + MUMIE_BLICK_OFFSET, false);
+        } else {
+          // aufrecht bleiben, nur beim Laufen nach links spiegeln
+          if (s.vel.x > 0.1) s.links = false;
+          else if (s.vel.x < -0.1) s.links = true;
+          zeichneFigur(s, mumieAblauf, ANI_TAKT_MUMIE, 30, 0, s.links);
+        }
       };
       gegner.add(s);
     }
@@ -532,35 +542,49 @@ function draw() {
         : endZiel;
       bewegeZu(g, ziel, gTempo, pfad);
     } else {
+      // kein Ziel: zufällig herumstreifen
       streife(g, gTempo);
     }
-  }
+  }   // Ende der Gegner-Schleife
  
-  // ---------- Treffer: Spieler respawnt in einer zufälligen Ecke, Gegner laufen weiter ----------
-  if (!secretGeholt && frameCount >= schutzBis && spieler.overlapping(gegner)) {
-    tode++;
- 
-    // An der Stelle des Todes bleibt ein Schädel im Sand liegen
-    let tc = zuFeld(spieler.x), tr = zuFeld(spieler.y);
-    let schonDa = schaedel.some(function (s) { return s.c === tc && s.r === tr; });
-    if (!schonDa && istFrei(tc, tr)) schaedel.push({ c: tc, r: tr });
- 
-    // Ecken aussortieren, bei denen ein Gegner weniger als 6 Felder Weg entfernt ist
-    let sichere = ECKEN.filter(function (e) {
-      for (let g of gegner) {
-        let p = findePfad(zuFeld(g.x), zuFeld(g.y), e[0], e[1]);
-        if (p && p.length - 1 < 6) return false;
+  // ---------- Treffer erkennen ----------
+  if (!ende && frameCount >= schutzBis) {
+    let getroffen = false;
+    for (let g of gegner) {
+      if (frameCount < g.freigabe) continue;   // wartende Gegner tun nichts
+      if (spieler.overlapping(g)) {
+        getroffen = true;
+        break;
       }
-      return true;
-    });
+    }
  
-    // zufällige Ecke wählen (Notfall: irgendeine, falls alle Ecken bedroht sind)
-    let wahl = random(sichere.length > 0 ? sichere : ECKEN);
-    spieler.x = wahl[0] * TILE;
-    spieler.y = wahl[1] * TILE;
+    if (getroffen) {
+      tode++;
+      schaedel.push({ c: zuFeld(spieler.x), r: zuFeld(spieler.y) });
  
-    // 1,5 Sekunden Schutz nach dem Respawn
-    schutzBis = frameCount + 90;
+      // Ecken, in die kein Gegner in weniger als 6 Feldern Entfernung hinkommt
+      let sichere = ECKEN.filter(function (e) {
+        for (let g of gegner) {
+          let p = findePfad(zuFeld(g.x), zuFeld(g.y), e[0], e[1]);
+          if (p && p.length - 1 < 6) return false;
+        }
+        return true;
+      });
+ 
+      // zufällige Ecke wählen (Notfall: irgendeine, falls alle Ecken bedroht sind)
+      let wahl = random(sichere.length > 0 ? sichere : ECKEN);
+      spieler.x = wahl[0] * TILE;
+      spieler.y = wahl[1] * TILE;
+      spieler.vel.x = 0;
+      spieler.vel.y = 0;
+      spur = [[wahl[0], wahl[1]]];
+ 
+      // 1,5 Sekunden Schutz nach dem Respawn, Gegner warten kurz
+      schutzBis = frameCount + 90;
+      for (let g of gegner) {
+        g.freigabe = Math.max(g.freigabe, frameCount + 60);
+      }
+    }
   }
  
   // Während der Schutzzeit blinkt der Spieler
@@ -617,7 +641,7 @@ function richteAus(sp) {
 // Zeichnet eine animierte Figur (Spieler oder Mumie) in der Mitte ihres Sprites.
 // Steht die Figur, zeigt sie das erste Bild des Ablaufs; läuft sie, läuft der Ablauf durch.
 // Nach dem Secretorb werden alle Figuren rot eingefärbt.
-function zeichneFigur(sp, ablauf, takt, nativ, winkel) {
+function zeichneFigur(sp, ablauf, takt, nativ, winkel, spiegeln) {
   let bewegt = sp.vel.x !== 0 || sp.vel.y !== 0;
   sp.animZaehler = bewegt ? (sp.animZaehler || 0) + 1 : 0;
  
@@ -631,6 +655,7 @@ function zeichneFigur(sp, ablauf, takt, nativ, winkel) {
     angleMode(DEGREES);
     rotate(winkel);          // um die Mitte des Sprites drehen
   }
+  if (spiegeln) scale(-1, 1);   // links/rechts spiegeln
   if (secretGeholt) tint(255, 70, 70);
   zeichneBild(bild, 0, 0, nativ, true);
   pop();
@@ -839,4 +864,3 @@ function streife(g, tempo) {
     [[c, r], [g.nachsteC, g.nachsteR]]
   );
 }
- 
