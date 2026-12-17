@@ -1,73 +1,78 @@
 // =====================================================================
 //  KONSTANTEN
 // =====================================================================
-
+ 
 const TILE = 32;            // Größe eines Feldes in Pixeln
 const SPIELER_TEMPO = 2;    // Geschwindigkeit des Spielers
 const SICHTWEITE = 10;      // so viele Felder weit "sieht" ein Gegner den Spieler
-
+ 
 // Geschwindigkeit pro Gegnertyp
 const TEMPO = { jaeger: 1.6, lauerer: 1.5, zufaller: 1.3, feigling: 1.5 };
-
+ 
 // Wartezeit pro Gegnertyp (in Frames)
 const VERZOEGERUNG = { jaeger: 0, lauerer: 120, zufaller: 240, feigling: 360 };
-
+ 
 // Die vier Laufrichtungen als [Spalte, Zeile]-Schritte
 const RICHTUNGEN = [[1, 0], [-1, 0], [0, 1], [0, -1]];
-
+ 
 // Schlüssel (früher Superorbs): Felder [Spalte, Zeile], an denen die 4 Schlüssel liegen
 const ORB_FELDER = [[4, 4], [19, 4], [4, 11], [19, 11]];
-
+ 
 // Ausgang: Feld, auf dem das Spiel endet (öffnet sich nach allen 4 Schlüsseln)
 const AUSGANG = { c: 1, r: 7 };
-
+ 
 // Die vier Ecken als [Spalte, Zeile]
 const ECKEN = [[1, 1], [22, 1], [1, 14], [22, 14]];
-
+ 
 // Felder Abstand zwischen den Gegnern in der Reihe (Kommunismusmodus)
 const ABSTAND = 1;
-
+ 
 // So lange (in Frames) wird der Warp-Hinweis angezeigt (180 = 3 Sekunden)
 const HINWEIS_DAUER = 180;
-
+ 
 // Animation: so viele Frames bleibt ein Animationsbild stehen (kleiner = schneller)
 const ANI_TAKT_SPIELER = 5;
 const ANI_TAKT_MUMIE = 8;
-
+ 
 // Drehung des Spielers: Die Oberseite des Bildes (roter Punkt) zeigt in Laufrichtung.
 // SPIELER_DREHTEMPO: 1 = sofort drehen, kleiner = weicher eindrehen (z. B. 0.3)
 // SPIELER_BLICK_OFFSET: falls "vorne" im Bild woanders liegt (in Grad, z. B. 90, 180, -90)
 const SPIELER_DREHTEMPO = 0.3;
 const SPIELER_BLICK_OFFSET = 0;
-
+ 
+// Drehung der Mumien: Im Bild schauen sie nach unten (rote Augen), deshalb Offset -180.
+// MUMIE_DREHTEMPO: 1 = sofort drehen, kleiner = weicher eindrehen
+const MUMIE_DREHTEMPO = 0.3;
+const MUMIE_BLICK_OFFSET = -180;
+ 
 // =====================================================================
 //  GLOBALE VARIABLEN
 // =====================================================================
-
+ 
 let spieler;
 let gegner;
 let waende;
 let spielerDX = 0;
 let spielerDY = 0;
 let spielerWinkel = 90;   // aktuelle Blickrichtung in Grad (0 = oben, 90 = rechts, 180 = unten, -90 = links)
-
+ 
 // Timer: Startzeit in ms und bisher gebrauchte Zeit
 let startMs = 0;
 let spielZeit = 0;
-
+ 
 // Punkte: alle noch nicht eingesammelten Punkte als {c, r}; tode zählt die Treffer
 let punkte = [];
 let tode = 0;
-
+ 
 // Felder, auf denen der Spieler gestorben ist (dort liegt ein Schädel im Sand)
 let schaedel = [];
-
+ 
 // Frame, bis zu dem der Spieler nach einem Respawn nicht getroffen werden kann
 let schutzBis = 0;
-
+ 
 // Frame, bis zu dem der Hinweis "Gegner können warpen" angezeigt wird
 let hinweisBis = 0;
-
+ 
 // Schlüssel: noch nicht eingesammelte Schlüssel als {c, r}, das Secretorb (oder null),
 // ob das Secretorb schon geholt wurde, und ob das Spiel zu Ende ist
 let orbs = [];
@@ -75,11 +80,11 @@ let phase2 = false;     // false = erst alle Punkte sammeln, true = Schlüssel, 
 let secretOrb = null;
 let secretGeholt = false;
 let ende = false;
-
+ 
 // Spur: die zuletzt betretenen Felder des Spielers (neuestes zuletzt).
 // Nach dem Secretorb laufen die Gegner in einer Reihe auf dieser Spur hinter dir her
 let spur = [];
-
+ 
 // Grafiken
 let spielerAblauf = [];   // Laufanimation des Spielers (Bilder, mit Wiederholungen)
 let mumieAblauf = [];     // Laufanimation der Mumien
@@ -88,7 +93,7 @@ let sandBilder = [];      // sand1, sand2, sand_3
 let schaedelBild;
 let schluesselBild;
 let bodenPlan = [];       // pro Feld das gewählte Hintergrundbild (Sand oder Mauer)
-
+ 
 // =====================================================================
 //  MAP
 // =====================================================================
@@ -114,11 +119,11 @@ let mapPlan = [
   '#......................#',
   '########################'
 ];
-
+ 
 // =====================================================================
 //  SETUP
 // =====================================================================
-
+ 
 function preload() {
   // Spieler: 5 Einzelbilder
   let sp = {
@@ -132,7 +137,7 @@ function preload() {
   // Manche Bilder kommen mehrmals vor, sie werden aber nur einmal geladen.
   spielerAblauf = [sp.ebene, sp.rechts1, sp.rechts, sp.rechts1,
                    sp.ebene, sp.links1, sp.links, sp.links1];
-
+ 
   // Mumie: nur 4 Bilder (Ebene-1 und Ebene-2 sind fast gleich, sie dienen als Mitte)
   let mu = {
     links:  loadImage('mumie_0000_links.png'),
@@ -142,7 +147,7 @@ function preload() {
   };
   // Ablauf: Mitte, rechts, Mitte, links, (wieder von vorn)
   mumieAblauf = [mu.ebene1, mu.rechts, mu.ebene2, mu.links];
-
+ 
   mauerBilder = [
     loadImage('mauer_1.png'),
     loadImage('mauer_2.png'),
@@ -157,12 +162,12 @@ function preload() {
   schaedelBild = loadImage('sand_schaedel.png');
   schluesselBild = loadImage('schluessel.png');
 }
-
+ 
 function setup() {
   new Canvas(800, 600);
   world.gravity.y = 0;      // keine Schwerkraft nötig
   noSmooth();               // Pixelgrafik scharf lassen
-
+ 
   // Wände: bleiben als unsichtbare Hindernisse, gezeichnet werden sie im Hintergrund
   waende = new Group();
   waende.collider = 'static';
@@ -170,10 +175,10 @@ function setup() {
   waende.h = 32;
   waende.tile = '#';            // jedes '#' in mapPlan wird eine Wand
   waende.visible = false;
-
+ 
   // Gegner
   gegner = new Group();
-
+ 
   let defs = [
     // [Zeichen in der Map, Typ]
     ['g', 'jaeger'],
@@ -181,7 +186,7 @@ function setup() {
     ['z', 'zufaller'],
     ['f', 'feigling']
   ];
-
+ 
   let typGruppen = [];
   for (let d of defs) {
     let gr = new Group();
@@ -191,13 +196,13 @@ function setup() {
     gr.rotationLock = true;
     typGruppen.push([gr, d[1]]);
   }
-
+ 
   // Map aufbauen (erzeugt Wände und Gegner)
   new Tiles(mapPlan, 0, 0, 32, 32);
-
+ 
   // Sicherheitshalber: alle Wände unsichtbar (der Hintergrund zeigt sie)
   for (let w of waende) w.visible = false;
-
+ 
   // Jedem Gegner Typ, Wartezeit und Mumien-Grafik geben
   let nr = 0;
   for (let [gr, typ] of typGruppen) {
@@ -205,21 +210,23 @@ function setup() {
       s.typ = typ;                      // bestimmt das Verhalten in draw()
       s.freigabe = VERZOEGERUNG[typ];   // Frame, ab dem er losläuft
       s.animVersatz = nr * 2;           // damit nicht alle im Gleichschritt laufen
+      s.winkel = 180;                   // Blickrichtung am Start: nach unten
       nr++;
       s.draw = function () {
-        zeichneFigur(s, mumieAblauf, ANI_TAKT_MUMIE, 32);
+        richteAus(s);
+        zeichneFigur(s, mumieAblauf, ANI_TAKT_MUMIE, 32, s.winkel + MUMIE_BLICK_OFFSET);
       };
       gegner.add(s);
     }
   }
-
+ 
   // Gegner laufen durch einander hindurch, so blockieren sie sich nicht gegenseitig
   for (let a of typGruppen) {
     for (let b of typGruppen) {
       a[0].overlaps(b[0]);
     }
   }
-
+ 
   // Spieler
   spieler = new Sprite(32, 32, 24, 24);
   spieler.rotationLock = true;
@@ -227,13 +234,13 @@ function setup() {
   spieler.draw = function () {
     zeichneFigur(spieler, spielerAblauf, ANI_TAKT_SPIELER, 22, spielerWinkel + SPIELER_BLICK_OFFSET);
   };
-
+ 
   // Treffer erkennen wir unten selbst mit overlapping()
   spieler.overlaps(gegner);
-
+ 
   // Hintergrund (Sand und Mauern) einmal vorzeichnen
   baueBoden();
-
+ 
   // Punkte: auf jedes freie Feld ('.') kommt ein Punkt, außer an den Warp-Tunneln
   for (let r = 0; r < mapPlan.length; r++) {
     for (let c = 0; c < mapPlan[r].length; c++) {
@@ -242,18 +249,18 @@ function setup() {
       punkte.push({ c: c, r: r });
     }
   }
-
+ 
   startMs = millis();
 }
-
+ 
 // =====================================================================
 //  DRAW
 // =====================================================================
-
+ 
 function draw() {
   background(0);
   if (!ende) spielZeit = millis() - startMs;
-
+ 
   // ---------- Hintergrund: Sand, Mauern und Schädel ----------
   // Feld c hat seine Mitte bei x = c * 32, deshalb 16 px nach links/oben versetzen
   push();
@@ -267,40 +274,40 @@ function draw() {
     zeichneBild(schaedelBild, s.c * TILE - TILE / 2, s.r * TILE - TILE / 2, TILE, false);
   }
   pop();
-
+ 
   // ---------- Steuerung Spieler ----------
   spieler.vel.x = 0;
   spieler.vel.y = 0;
-
+ 
   let tempo = SPIELER_TEMPO;
-
+ 
   if (kb.pressing('left')  || kb.pressing('a')) spieler.vel.x = -tempo;
   if (kb.pressing('right') || kb.pressing('d')) spieler.vel.x = tempo;
   if (kb.pressing('up')    || kb.pressing('w')) spieler.vel.y = -tempo;
   if (kb.pressing('down')  || kb.pressing('s')) spieler.vel.y = tempo;
-
+ 
   // Letzte Laufrichtung merken
   if (spieler.vel.x !== 0 || spieler.vel.y !== 0) {
     spielerDX = Math.sign(spieler.vel.x);
     spielerDY = Math.sign(spieler.vel.y);
-
+ 
     // Zielwinkel aus der Laufrichtung (auch diagonal) und auf dem kürzesten Weg eindrehen
     let zielWinkel = Math.atan2(spielerDX, -spielerDY) * 180 / Math.PI;
     let diff = ((zielWinkel - spielerWinkel + 540) % 360 + 360) % 360 - 180;
     spielerWinkel += diff * SPIELER_DREHTEMPO;
     spielerWinkel = ((spielerWinkel + 180) % 360 + 360) % 360 - 180;
   }
-
+ 
   let sc = zuFeld(spieler.x);
   let sr = zuFeld(spieler.y);
-
+ 
   // Spur aktualisieren, sobald der Spieler ein neues Feld betritt
   let letzte = spur[spur.length - 1];
   if (!letzte || letzte[0] !== sc || letzte[1] !== sr) {
     spur.push([sc, sr]);
     if (spur.length > 60) spur.shift();
   }
-
+ 
   // Du läufst nur seitlich und vor dir ist frei -> Zeile zur Feldmitte angleichen
   if (spieler.vel.x !== 0 && spieler.vel.y === 0 &&
       istFrei(sc + Math.sign(spieler.vel.x), sr)) {
@@ -313,18 +320,18 @@ function draw() {
     let dx = sc * TILE - spieler.x;
     if (Math.abs(dx) < 10) spieler.vel.x = Math.sign(dx) * Math.min(Math.abs(dx), tempo);
   }
-
+ 
   // ---------- Kartenrand und Warp-Tunnel ----------
   let mapBreite = mapPlan[0].length * TILE;
   let mapHoehe = mapPlan.length * TILE;
   let halbSpieler = spieler.w / 2;
-
+ 
   // links hinaus -> rechts wieder herein (und umgekehrt)
   if (spieler.x < 0) spieler.x = mapBreite - TILE;
   if (spieler.x > mapBreite - TILE) spieler.x = 0;
   if (spieler.y < halbSpieler) spieler.y = halbSpieler;
   if (spieler.y > mapHoehe - halbSpieler) spieler.y = mapHoehe - halbSpieler;
-
+ 
   // ---------- Punkte einsammeln ----------
   // rückwärts durchlaufen, damit splice() sicher ist
   for (let i = punkte.length - 1; i >= 0; i--) {
@@ -333,7 +340,7 @@ function draw() {
       punkte.splice(i, 1);
     }
   }
-
+ 
   // ---------- Phase 2 ----------
   // Alle Punkte gesammelt: Schlüssel erscheinen, alle Gegner laufen mit 90 % des
   // Spielertempos und dürfen die Warp-Tunnel benutzen (kurzer Hinweis)
@@ -342,7 +349,7 @@ function draw() {
     hinweisBis = frameCount + HINWEIS_DAUER;
     orbs = ORB_FELDER.map(function (f) { return { c: f[0], r: f[1] }; });
   }
-
+ 
   // Schlüssel einsammeln; sind alle 4 geholt, erscheint das Secretorb
   for (let i = orbs.length - 1; i >= 0; i--) {
     let o = orbs[i];
@@ -351,19 +358,19 @@ function draw() {
       if (orbs.length === 0) secretOrb = zufallsFeld();
     }
   }
-
+ 
   // Secretorb einsammeln: Spruch anzeigen, Spieler und alle Gegner werden rot
   if (secretOrb && aufFeld(secretOrb.c, secretOrb.r)) {
     secretOrb = null;
     secretGeholt = true;   // färbt Spieler und Mumien rot (siehe zeichneFigur)
   }
-
+ 
   // Ausgang: offen, sobald alle 4 Schlüssel geholt sind. Betreten beendet das Spiel
   let ausgangOffen = phase2 && orbs.length === 0;
   if (ausgangOffen && aufFeld(AUSGANG.c, AUSGANG.r)) {
     ende = true;
   }
-
+ 
   // ---------- Ausgang und Schlüssel zeichnen ----------
   push();
   rectMode(CENTER);
@@ -377,14 +384,14 @@ function draw() {
     text('EXIT', AUSGANG.c * TILE, AUSGANG.r * TILE);
   }
   pop();
-
+ 
   for (let o of orbs) {
     zeichneSchluessel(o.c, o.r, false);
   }
   if (secretOrb) {
     zeichneSchluessel(secretOrb.c, secretOrb.r, true);   // lila eingefärbt
   }
-
+ 
   // ---------- Punkte, Anzeigen und Hinweise zeichnen ----------
   push();
   noStroke();
@@ -392,10 +399,10 @@ function draw() {
   for (let p of punkte) {
     circle(p.c * TILE, p.r * TILE, 6);
   }
-
+ 
   fill('white');
   textSize(20);
-
+ 
   // Tode links
   textAlign(LEFT, CENTER);
   if (ende) {
@@ -404,24 +411,24 @@ function draw() {
   } else {
     text('Tode: ' + tode, 16, 560);
   }
-
+ 
   // Timer in der Mitte
   textAlign(CENTER, CENTER);
   text('Zeit: ' + zeitText(spielZeit), 384, 560);
-
+ 
   // Schlüssel-Zähler rechts
   textAlign(RIGHT, CENTER);
   if (phase2) {
     text('Schlüssel: ' + (ORB_FELDER.length - orbs.length) + '/' + ORB_FELDER.length, 750, 560);
   }
-
+ 
   // Spruch des Secretorbs unten in der Mitte
   if (secretGeholt) {
     fill(255, 60, 60);
     textAlign(CENTER, CENTER);
     text('Proletarier aller Länder vereinigt euch!', 384, 588);
   }
-
+ 
   // Warp-Hinweis: blinkt kurz, wenn die Gegner die Tunnel nutzen dürfen
   if (frameCount < hinweisBis && Math.floor(frameCount / 20) % 2 === 0) {
     fill(255, 215, 0);
@@ -430,17 +437,17 @@ function draw() {
     text('Achtung: Die Gegner können jetzt warpen!', 384, 530);
   }
   pop();
-
+ 
   // ---------- Gegner-KI ----------
   for (let g of gegner) {
-
+ 
     // Gegner wartet (Spielstart oder nach Treffer)
     if (frameCount < g.freigabe) {
       g.vel.x = 0;
       g.vel.y = 0;
       continue;
     }
-
+ 
     // Nach dem Secretorb: alle gehen in einer Reihe hinter dir her
     if (secretGeholt) {
       let platz = Math.max(0, spur.length - 1 - Math.round(ABSTAND * (gegner.indexOf(g) + 1)));
@@ -454,24 +461,24 @@ function draw() {
       }
       continue;
     }
-
+ 
     // Felder von Gegner (gc, gr) und Spieler (pc, pr)
     let gc = zuFeld(g.x), gr = zuFeld(g.y);
     let pc = zuFeld(spieler.x), pr = zuFeld(spieler.y);
-
+ 
     // Kürzester Weg zum Spieler und seine Länge in Feldern
     let pfadSpieler = findePfad(gc, gr, pc, pr);
     let dist = pfadSpieler ? pfadSpieler.length - 1 : Infinity;
-
+ 
     let pfad = null;                                // Weg, dem der Gegner folgt
     let endZiel = { x: spieler.x, y: spieler.y };   // Zielpunkt, falls er schon auf dem Zielfeld steht
     let verfolgen = false;                          // true = zielgerichtet laufen, false = herumstreifen
-
+ 
     // ----- Jäger: immer direkt hinter dir her -----
     if (g.typ === 'jaeger') {
       verfolgen = dist <= SICHTWEITE;
       pfad = pfadSpieler;
-
+ 
     // ----- Lauerer: will dir den Weg abschneiden -----
     } else if (g.typ === 'lauerer') {
       if (dist <= 3) {
@@ -491,12 +498,12 @@ function draw() {
         endZiel = { x: tc * TILE, y: tr * TILE };
         verfolgen = pfad !== null && dist <= SICHTWEITE;
       }
-
+ 
     // ----- Zufaller: streift herum, greift nur bei großer Nähe an -----
     } else if (g.typ === 'zufaller') {
       verfolgen = dist <= 5;
       pfad = pfadSpieler;
-
+ 
     // ----- Feigling: greift aus der Ferne an, flieht aus der Nähe -----
     } else if (g.typ === 'feigling') {
       verfolgen = true;
@@ -512,10 +519,10 @@ function draw() {
         endZiel = { x: ecke[0] * TILE, y: ecke[1] * TILE };
       }
     }
-
+ 
     // Tempo des Gegners: in Phase 2 laufen alle gleich schnell
     let gTempo = phase2 ? SPIELER_TEMPO * 0.9 : TEMPO[g.typ];
-
+ 
     // ----- Bewegung ausführen -----
     if (verfolgen && pfad) {
       g.nachsteC = null;   // altes Streif-Ziel vergessen
@@ -528,16 +535,16 @@ function draw() {
       streife(g, gTempo);
     }
   }
-
+ 
   // ---------- Treffer: Spieler respawnt in einer zufälligen Ecke, Gegner laufen weiter ----------
   if (!secretGeholt && frameCount >= schutzBis && spieler.overlapping(gegner)) {
     tode++;
-
+ 
     // An der Stelle des Todes bleibt ein Schädel im Sand liegen
     let tc = zuFeld(spieler.x), tr = zuFeld(spieler.y);
     let schonDa = schaedel.some(function (s) { return s.c === tc && s.r === tr; });
     if (!schonDa && istFrei(tc, tr)) schaedel.push({ c: tc, r: tr });
-
+ 
     // Ecken aussortieren, bei denen ein Gegner weniger als 6 Felder Weg entfernt ist
     let sichere = ECKEN.filter(function (e) {
       for (let g of gegner) {
@@ -546,24 +553,24 @@ function draw() {
       }
       return true;
     });
-
+ 
     // zufällige Ecke wählen (Notfall: irgendeine, falls alle Ecken bedroht sind)
     let wahl = random(sichere.length > 0 ? sichere : ECKEN);
     spieler.x = wahl[0] * TILE;
     spieler.y = wahl[1] * TILE;
-
+ 
     // 1,5 Sekunden Schutz nach dem Respawn
     schutzBis = frameCount + 90;
   }
-
+ 
   // Während der Schutzzeit blinkt der Spieler
   spieler.visible = frameCount >= schutzBis || Math.floor(frameCount / 6) % 2 === 0;
 }
-
+ 
 // =====================================================================
 //  GRAFIK-FUNKTIONEN
 // =====================================================================
-
+ 
 // Wählt einmal für jedes Feld das Hintergrundbild aus (damit es nicht flackert).
 // Mauer: meist die schlichte (mauer_4), manchmal eine verzierte (mauer_1 bis 3).
 function baueBoden() {
@@ -578,7 +585,7 @@ function baueBoden() {
     }
   }
 }
-
+ 
 // Zeichnet ein Bild immer in seiner echten Größe. "nativ" ist die Breite der
 // Originaldatei in Pixeln (Kachel 32, Mumie 32, Spieler 22, Schlüssel 32).
 // Die Höhe wird danach berechnet. So bleibt das Bild gleich groß, egal wie die
@@ -593,18 +600,31 @@ function zeichneBild(bild, x, y, nativ, zentriert) {
   }
   image(bild, x, y, w, h);
 }
-
+ 
+// Dreht eine Mumie in ihre Laufrichtung (0 = oben, 90 = rechts, 180 = unten, -90 = links).
+// Steht sie still, behält sie ihre letzte Blickrichtung.
+function richteAus(sp) {
+  let dx = Math.abs(sp.vel.x) > 0.1 ? Math.sign(sp.vel.x) : 0;
+  let dy = Math.abs(sp.vel.y) > 0.1 ? Math.sign(sp.vel.y) : 0;
+  if (dx === 0 && dy === 0) return;
+ 
+  let ziel = Math.atan2(dx, -dy) * 180 / Math.PI;
+  let diff = ((ziel - sp.winkel + 540) % 360 + 360) % 360 - 180;
+  sp.winkel += diff * MUMIE_DREHTEMPO;
+  sp.winkel = ((sp.winkel + 180) % 360 + 360) % 360 - 180;
+}
+ 
 // Zeichnet eine animierte Figur (Spieler oder Mumie) in der Mitte ihres Sprites.
 // Steht die Figur, zeigt sie das erste Bild des Ablaufs; läuft sie, läuft der Ablauf durch.
 // Nach dem Secretorb werden alle Figuren rot eingefärbt.
 function zeichneFigur(sp, ablauf, takt, nativ, winkel) {
   let bewegt = sp.vel.x !== 0 || sp.vel.y !== 0;
   sp.animZaehler = bewegt ? (sp.animZaehler || 0) + 1 : 0;
-
+ 
   let versatz = bewegt ? (sp.animVersatz || 0) : 0;
   let i = Math.floor((sp.animZaehler + versatz) / takt) % ablauf.length;
   let bild = ablauf[i];
-
+ 
   push();
   imageMode(CORNER);
   if (winkel) {
@@ -615,7 +635,7 @@ function zeichneFigur(sp, ablauf, takt, nativ, winkel) {
   zeichneBild(bild, 0, 0, nativ, true);
   pop();
 }
-
+ 
 // Zeichnet einen Schlüssel auf Feld (c, r), mit leichtem Auf und Ab.
 // lila = true färbt ihn für das Secretorb ein.
 function zeichneSchluessel(c, r, lila) {
@@ -626,16 +646,16 @@ function zeichneSchluessel(c, r, lila) {
   zeichneBild(schluesselBild, c * TILE, r * TILE + wippe, 32, true);
   pop();
 }
-
+ 
 // =====================================================================
 //  HILFSFUNKTIONEN
 // =====================================================================
-
+ 
 // Pixel -> Feldnummer (Feld c hat seine Mitte bei x = c * 32)
 function zuFeld(p) {
   return Math.round(p / TILE);
 }
-
+ 
 // Millisekunden -> "MM:SS.t"
 function zeitText(ms) {
   let s = Math.floor(ms / 1000);
@@ -644,19 +664,19 @@ function zeitText(ms) {
   let zehntel = Math.floor((ms % 1000) / 100);
   return nf(min, 2) + ':' + nf(sek, 2) + '.' + zehntel;
 }
-
+ 
 // Steht der Spieler auf der Mitte von Feld (c, r)? (näher als 14 px)
 function aufFeld(c, r) {
   return Math.hypot(spieler.x - c * TILE, spieler.y - r * TILE) < 14;
 }
-
+ 
 // Ist das Feld (Spalte c, Zeile r) innerhalb der Map und keine Wand?
 function istFrei(c, r) {
   return r >= 0 && r < mapPlan.length &&
          c >= 0 && c < mapPlan[0].length &&
          mapPlan[r][c] !== '#';
 }
-
+ 
 // Zufälliges freies Feld für das Secretorb (mindestens 8 Felder vom Spieler entfernt,
 // nicht der Ausgang, nicht an den Warp-Tunneln)
 function zufallsFeld() {
@@ -671,21 +691,21 @@ function zufallsFeld() {
   }
   return random(kandidaten);
 }
-
+ 
 // Fluchtecke des Feiglings: eine Ecke, die er früher erreicht als der Spieler
 // und die möglichst weit vom Spieler weg liegt. Die gewählte Ecke bleibt gespeichert,
 // bis er sie erreicht hat oder der Spieler näher dran ist als er.
 function fluchtEcke(g) {
   let gc = zuFeld(g.x), gr = zuFeld(g.y);
   let pc = zuFeld(spieler.x), pr = zuFeld(spieler.y);
-
+ 
   let e = g.fluchtEcke;
   if (e) {
     let dg = findePfad(gc, gr, e[0], e[1]).length - 1;
     let ds = findePfad(pc, pr, e[0], e[1]).length - 1;
     if (dg > 0 && ds > dg) return e;
   }
-
+ 
   let beste = null;
   let bestScore = -Infinity;
   for (let k of ECKEN) {
@@ -700,7 +720,7 @@ function fluchtEcke(g) {
   g.fluchtEcke = beste || ECKEN[0];
   return g.fluchtEcke;
 }
-
+ 
 // Breitensuche (BFS): kürzester Weg von Start- zu Zielfeld.
 // Gibt eine Liste von Feldern [[c,r], ...] von Start bis Ziel zurück,
 // oder null, wenn es keinen Weg gibt.
@@ -709,10 +729,10 @@ function findePfad(startC, startR, zielC, zielR) {
   let queue = [[startC, startR]];      // Felder, die noch untersucht werden
   let kommtVon = {};                   // merkt sich pro Feld das Vorgängerfeld
   kommtVon[key(startC, startR)] = null;
-
+ 
   while (queue.length > 0) {
     let [c, r] = queue.shift();
-
+ 
     // Ziel erreicht: Weg über die Vorgänger rückwärts zusammensetzen
     if (c === zielC && r === zielR) {
       let pfad = [];
@@ -723,7 +743,7 @@ function findePfad(startC, startR, zielC, zielR) {
       }
       return pfad;
     }
-
+ 
     // Alle noch unbesuchten freien Nachbarfelder in die Warteschlange
     for (let [dc, dr] of RICHTUNGEN) {
       let nc = c + dc;
@@ -738,14 +758,14 @@ function findePfad(startC, startR, zielC, zielR) {
   }
   return null; // kein Weg gefunden
 }
-
+ 
 // Bewegt einen Gegner entlang des Pfades, immer nur auf EINER Achse.
 // Erst wird in die Mitte des Ganges ausgerichtet, dann gelaufen.
 // So schneidet er keine Ecken und bleibt nicht an Wänden hängen.
 function bewegeZu(g, ziel, tempo, pfad) {
   g.vel.x = 0;
   g.vel.y = 0;
-
+ 
   // Warp-Schritt: erst in die Feldmitte laufen, dann auf die andere Seite springen
   if (pfad.length > 1 && Math.abs(pfad[1][0] - pfad[0][0]) > 1) {
     let mitteX = zuFeld(g.x) * TILE;
@@ -756,15 +776,15 @@ function bewegeZu(g, ziel, tempo, pfad) {
     }
     return;
   }
-
+ 
   // Mitte des Feldes, auf dem der Gegner gerade steht
   let cx = zuFeld(g.x) * TILE;
   let cy = zuFeld(g.y) * TILE;
-
+ 
   // Geht der nächste Schritt seitlich oder nach oben/unten?
   let horizontal = pfad.length > 1 && pfad[1][0] !== pfad[0][0];
   let vertikal   = pfad.length > 1 && pfad[1][1] !== pfad[0][1];
-
+ 
   if (horizontal) {
     // erst in die Mitte der Zeile, dann seitlich laufen
     if (Math.abs(g.y - cy) > 1) g.vel.y = Math.sign(cy - g.y) * tempo;
@@ -779,18 +799,18 @@ function bewegeZu(g, ziel, tempo, pfad) {
     g.vel.y = Math.abs(ziel.y - g.y) > 1 ? Math.sign(ziel.y - g.y) * tempo : 0;
   }
 }
-
+ 
 // Zufälliges Herumstreifen, Feld für Feld.
 // An jedem Feld wird ein zufälliger freier Nachbar gewählt, ohne gleich
 // wieder umzudrehen (außer in Sackgassen).
 function streife(g, tempo) {
   let c = zuFeld(g.x);
   let r = zuFeld(g.y);
-
+ 
   // Sind wir am aktuellen Streif-Ziel angekommen (oder gibt es noch keins)?
   let angekommen = g.nachsteC == null ||
     (Math.abs(g.x - g.nachsteC * TILE) < 2 && Math.abs(g.y - g.nachsteR * TILE) < 2);
-
+ 
   if (angekommen) {
     // Alle freien Nachbarfelder sammeln, außer dem, von dem wir kamen
     let optionen = [];
@@ -803,14 +823,14 @@ function streife(g, tempo) {
     }
     // Sackgasse: dann doch zurück
     if (optionen.length === 0) optionen.push([g.vorC ?? c, g.vorR ?? r]);
-
+ 
     let wahl = random(optionen);
     g.vorC = c;
     g.vorR = r;
     g.nachsteC = wahl[0];
     g.nachsteR = wahl[1];
   }
-
+ 
   // Zum gewählten Nachbarfeld laufen
   bewegeZu(
     g,
@@ -819,3 +839,4 @@ function streife(g, tempo) {
     [[c, r], [g.nachsteC, g.nachsteR]]
   );
 }
+ 
